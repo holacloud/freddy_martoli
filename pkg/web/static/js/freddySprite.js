@@ -3,6 +3,8 @@
 'use strict';
 const weaponName={navaja:'Navaja',pistola:'Pistola',espada:'Espada'};
 const aliases={DispararV2:'Pistola1',Navaja:'Navaja1',Espada:'Espada1'};
+// Match the cadence more closely to the speed at which Freddy crosses a level.
+const WALK_RATE=1.6;
 class FreddySprite {
     constructor(parent,three,random=Math.random){
         this.parent=parent;this.three=three;this.random=random;this.lastVariant={};this.model=null;this.upper=null;
@@ -73,7 +75,7 @@ class FreddySprite {
     }
     update(dt,motion){
         const moving=!!motion.moving&&motion.grounded&&!motion.crouch;
-        if(moving)this.walkElapsed=(this.walkElapsed+dt)%1;
+        if(moving)this.walkElapsed=(this.walkElapsed+dt*WALK_RATE)%1;
         this.weapon=weaponName[motion.weapon]?motion.weapon:this.weapon;
         if(this.lock){this.elapsed+=dt;this.lock.remaining-=dt;if(this.lock.remaining<=0||(this.lock.name==='Aterrizar'&&moving))this.lock=null;}
         const lower=this.lock?.name==='Derrota'?'PiernasDerrota':!motion.grounded?(motion.vy>0?'PiernasSaltar':'PiernasCaer'):motion.crouch?'PiernasAgacharse':moving?'PiernasCaminar':this.lock?.name==='Aterrizar'?'PiernasAterrizar':'PiernasReposo';

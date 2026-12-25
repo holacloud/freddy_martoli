@@ -25,10 +25,10 @@ test('loads shared atlases and independently renders legs and an alert weapon po
 test('walk has 24 frames and keeps its phase during attacks, changes and brief stops',async()=>{
  const {sprite}=await loaded(()=>0);const walk=motion({moving:true,weapon:'navaja'});
  assert.equal(global.FREDDY_LAYERS_V2.clips.PiernasCaminar.frames,24);
- sprite.update(.25,walk);assert.equal(sprite.lowerCurrent,'PiernasCaminar');assert.equal(sprite.lowerFrame,6);
- sprite.playAttack('navaja');sprite.update(.125,walk);assert.equal(sprite.current,'Navaja1');assert.equal(sprite.lowerFrame,9,'legs continue while striking');
- sprite.playOnce('Cambiar');sprite.update(.125,walk);assert.equal(sprite.lowerFrame,12,'legs continue while switching equipment');
- sprite.update(.5,walk);assert.equal(sprite.lowerFrame,0,'walk loops without being restarted by the action');
+ sprite.update(.25,walk);assert.equal(sprite.lowerCurrent,'PiernasCaminar');assert.equal(sprite.lowerFrame,9);
+ sprite.playAttack('navaja');sprite.update(.125,walk);assert.equal(sprite.current,'Navaja1');assert.equal(sprite.lowerFrame,14,'legs continue while striking');
+ sprite.playOnce('Cambiar');sprite.update(.125,walk);assert.equal(sprite.lowerFrame,19,'legs continue while switching equipment');
+ sprite.update(.125,walk);assert.equal(sprite.lowerFrame,0,'walk loops without being restarted by the action');
  sprite.update(.125,motion());const pausedPhase=sprite.walkElapsed;
  sprite.update(.125,walk);assert.ok(sprite.walkElapsed>pausedPhase,'walking resumes at its previous phase');
 });
@@ -39,6 +39,18 @@ test('both attack variants can occur for every weapon and pistol shows recoil',a
   const first=sprite.playAttack(weapon),second=sprite.playAttack(weapon);assert.notEqual(first,second);
   sprite.update(.12,motion({weapon}));
   if(weapon==='pistola')assert.ok(sprite.recoil()>0,'gun kicks after the shot');
+ }
+});
+
+test('the walking layers and weapon hand remain aligned for every frame and weapon',async()=>{
+ const {sprite}=await loaded(()=>0);
+ for(const weapon of ['navaja','pistola','espada']){
+  for(let i=0;i<24;i++){
+   sprite.walkElapsed=(i+.01)/24;sprite.update(0,motion({moving:true,weapon}));
+   assert.equal(sprite.lowerFrame,i);assert.equal(sprite.frame,i);
+   assert.ok(sprite.hipOffset.every(value=>Math.abs(value)<.002),`${weapon}, frame ${i}: hips align`);
+   assert.ok(sprite.handAnchor().every(Number.isFinite),`${weapon}, frame ${i}: usable hand anchor`);
+  }
  }
 });
 

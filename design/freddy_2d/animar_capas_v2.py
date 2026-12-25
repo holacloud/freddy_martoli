@@ -7,7 +7,9 @@ import bpy, math, os, json, sys
 from math import sin, cos, pi, radians
 from mathutils import Vector
 HERE=os.path.dirname(os.path.abspath(__file__))
-OUT=os.path.join(HERE,'fotogramas_capas_v2')
+preview_walk='--preview-walk' in sys.argv
+deform_walk='--walk-deform' in sys.argv or preview_walk
+OUT=os.path.join('/tmp','freddy-walk-deform-preview') if preview_walk else os.path.join(HERE,'fotogramas_capas_v2')
 os.makedirs(OUT,exist_ok=True)
 scene=bpy.context.scene
 scene.cycles.samples=2
@@ -23,6 +25,10 @@ for j,name in enumerate(base):
   original[name].append({n:(tuple(o.location),tuple(o.rotation_euler)) for n,o in objs.items()})
 for o in objs.values():
  if o.animation_data:o.animation_data_clear()
+if deform_walk:
+ sys.path.insert(0,HERE)
+ import rig_mallas
+ rig_mallas.build()
 meshes=[o for o in bpy.data.objects if o.type=='MESH']
 def is_lower(o):
  p=o.parent
@@ -32,8 +38,8 @@ def is_lower(o):
  return False
 lower=[o for o in meshes if is_lower(o)];upper=[o for o in meshes if not is_lower(o)]
 def visibility(layer):
- for o in lower:o.hide_render=layer!='lower'
- for o in upper:o.hide_render=layer!='upper'
+ for o in lower:o.hide_render=layer!='lower' or bool(o.get('deform_replaced',False))
+ for o in upper:o.hide_render=layer!='upper' or bool(o.get('deform_replaced',False))
 def smooth(x):
  x=max(0,min(1,x));return x*x*(3-2*x)
 def pulse(x,a,b,c):
@@ -48,6 +54,8 @@ def ground_feet():
  floor=min((objs['Pie '+side].matrix_world @ Vector(p)).y for side in ('cerca','lejos') for p in points)
  root.location.y-=floor
 def walk(p):
+ if deform_walk:
+  return walk_deformable(p)
  zero();t=p*2*pi
  for side,phase in [('cerca',t),('lejos',t+pi)]:
   stride=sin(phase);lifting=max(0,-stride)
@@ -57,6 +65,34 @@ def walk(p):
  pelvis.location.y+=.012*(1-cos(2*t))
  rot('Torso',2*sin(t-.25));rot('Cabeza',-1.6*sin(t-.65))
  ground_feet()
+def walk_deformable(p):
+ """Two-bone IK with a planted stance and an eased, lifted recovery.
+
+ The stance coordinates are in the character's local space. The gameplay
+ speed is independent, so they do not impose root motion on the level.
+ """
+ zero();t=p*2*pi
+ pelvis.location.y=.945+.008*(1-cos(4*pi*p))
+ root.location.y=-.06825
+ upper_len=(1090-805)*.00135;lower_len=(1318-1090)*.00135
+ for side,offset in [('cerca',0),('lejos',.5)]:
+  phase=(p+offset)%1
+  if phase<.55:
+   x=.265-.53*phase/.55;lift=0;foot_angle=0
+  else:
+   swing=(phase-.55)/.45
+   x=-.265+.53*smooth(swing);lift=.14*sin(pi*swing)
+   foot_angle=7*sin(pi*swing)*sin(pi*(swing-.1))
+  hip_y=pelvis.location.y+.02
+  ankle_y=1.02-upper_len-lower_len+lift
+  dx=x;dy=ankle_y-hip_y
+  distance=max(.001,min(upper_len+lower_len-.0001,math.hypot(dx,dy)))
+  cos_knee=max(-1,min(1,(distance*distance-upper_len**2-lower_len**2)/(2*upper_len*lower_len)))
+  knee=-math.acos(cos_knee)
+  hip=math.atan2(dx,-dy)-math.atan2(lower_len*sin(knee),upper_len+lower_len*cos(knee))
+  rot('Muslo '+side,math.degrees(hip));rot('Rodilla '+side,math.degrees(knee))
+  rot('Pie '+side,foot_angle-math.degrees(hip+knee))
+ rot('Torso',2.2*sin(t-.45));rot('Cabeza',-1.6*sin(t-1.0))
 def alert(weapon,p,moving):
  if moving:walk(p)
  else:
@@ -115,20 +151,27 @@ for weapon in ['Navaja','Pistola','Espada']:
 clips.append(('Cambiar',12,.4,False,'upper',change_pose))
 for name,duration in [('Dano',.667),('Derrota',1)]:
  clips.append((name,12,duration,False,'upper',lambda i,n,name=name:base_pose(name,i)))
-preview='--preview' in sys.argv
-partial='--weapons' in sys.argv
+preview='--preview' in sys.argv or preview_walk
+partial='--weapons' in sys.argv or deform_walk
 selected={'PiernasCaminar':[0,6,12,18], 'AlertaNavaja':[0], 'AlertaPistola':[0], 'AlertaEspada':[0], 'CaminarPistola':[0,6,12,18], 'Pistola1':[0,6,10], 'Navaja2':[0,6,10], 'Espada1':[0,6,10], 'Espada2':[0,6,10]}
+if preview_walk:selected={name:list(range(0,24,3)) for name in ('PiernasCaminar','CaminarNavaja','CaminarPistola','CaminarEspada')}
 if partial:
  with open(os.path.join(HERE,'capas_v2.json')) as f:previous=json.load(f)
  manifest=previous['clips'];anchors=previous['anchors'];hips=previous['hips']
 else:manifest=[];anchors={};hips={}
 for name,count,duration,loop,layer,make in clips:
  if preview and name not in selected:continue
- if partial and not any(weapon in name for weapon in ('Navaja','Pistola','Espada')):continue
+ if deform_walk and name not in ('PiernasCaminar','CaminarNavaja','CaminarPistola','CaminarEspada'):continue
+ if partial and not deform_walk and not any(weapon in name for weapon in ('Navaja','Pistola','Espada')):continue
  visibility(layer);anchors[name]=[];hips[name]=[]
  for i in (selected[name] if preview else range(count)):
   make(i,count)
   bpy.context.view_layer.update();hip=pelvis.matrix_world.translation;hips[name].append([round(hip.x,4),round(hip.y,4)])
+  if deform_walk and name=='PiernasCaminar':
+   for side,offset in [('cerca',0),('lejos',.5)]:
+    if (i/count+offset)%1 < .55:
+     sole=min((objs['Pie '+side].matrix_world @ Vector(((x-160)*.00135,(1318-1510)*.00135,0))).y for x in (95,247))
+     if abs(sole)>.003:raise ValueError(f'El pie de apoyo se separa del suelo: {side}, {i}, {sole:.4f}')
   if layer=='upper':anchors[name].append(hand())
   scene.render.filepath=os.path.join(OUT,f'{name}-{i:02}.png')
   bpy.ops.render.render(write_still=True)
@@ -147,7 +190,9 @@ if not preview:
     ob.keyframe_insert('rotation_euler',frame=frame)
     if ob in (root,pelvis,torso):ob.keyframe_insert('location',frame=frame)
    frame+=1
- for ob in meshes:ob.hide_render=False
+ for ob in meshes:ob.hide_render=bool(ob.get('deform_replaced',False))
  scene.frame_start=1;scene.frame_end=frame-1;scene.frame_set(1)
- bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE,'freddy-2d-capas-v2.blend'))
+ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE,'freddy-2d-deformable.blend' if deform_walk else 'freddy-2d-capas-v2.blend'))
 print('ANIMACIONES_CAPAS_OK',flush=True)
+if deform_walk and bpy.app.background:
+ sys.stdout.flush();sys.stderr.flush();os._exit(0)

@@ -3,3 +3,5 @@
 /data/
 /.lc.chrome-profile/
 /.lc.env
+__pycache__/
+*.pyc
