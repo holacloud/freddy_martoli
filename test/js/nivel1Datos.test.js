@@ -16,3 +16,12 @@ test('random encounters differ between runs and always spawn safely on solid gro
     assert.notDeepEqual(a,b);assert.ok(a.length>10);assert.ok(gorillas.length>=4);
     for(const x of [...a,...b,...gorillas])assert.ok(platforms.some(p=>p.y===0&&x>p.a+1&&x<p.b-1),`safe ground at ${x}`);
 });
+test('one secret crater is randomly selected after the halfway point on safe ground',()=>{
+    const platforms=level.plataformas(),positions=level.crateres(platforms,rng(11));
+    const candidates=positions.filter(x=>x>level.FINAL/2&&x<level.FINAL-35);
+    assert.ok(candidates.length>1);
+    assert.equal(level.craterSecreto(positions,platforms,()=>0),candidates[0]);
+    assert.equal(level.craterSecreto(positions,platforms,()=>.9999),candidates.at(-1));
+    const fallback=level.craterSecreto([],platforms,()=>.5);
+    assert.ok(fallback>level.FINAL/2&&platforms.some(p=>p.y===0&&fallback>p.a&&fallback<p.b));
+});

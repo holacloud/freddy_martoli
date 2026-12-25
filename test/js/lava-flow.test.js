@@ -35,7 +35,7 @@ async function startGame({coarse=false,enemyX=1000,enemyY=0,startWeapon=null,wit
         spawn(id,x,y){if(!this.bag.tiene(id))this.items.push({id,x,y});}
         update(time,x,y){const picked=[];this.items=this.items.filter(item=>{if(this.bag.tiene(item.id))return false;if(Math.abs(x-item.x)<.72&&Math.abs(y-item.y)<1.5){if(this.bag.obtener(item.id))picked.push(item.id);return false;}return true;});return picked;}
     }
-    class AlienClase1 {constructor(){this.alive=true;this.hp=2;this.x=enemyCount++%9===0?enemyX:1000;this.y=enemyY;this.g=new Obj();}update(){}destroy(){this.destroyed=true;}}
+    class AlienClase1 {constructor(scene,three,atlas,x){this.alive=true;this.hp=2;this.kind='medusa';this.x=x<=-90?x:(enemyCount++%9===0?enemyX:1000);this.y=x<=-90?0:enemyY;this.g=new Obj();}update(){}destroy(){this.destroyed=true;}}
     AlienClase1.load=()=>Promise.resolve({});
     class Nivel1Visual {constructor(){}update(){}addBackgroundEnemies(){}setCraters(){}} Nivel1Visual.load=()=>Promise.resolve({});
     class GorilaMecatronico {constructor(scene,three,texture,x){this.scene=scene;this.x=x;this.y=0;this.alive=true;this.kind='gorila';this.emerging=false;this.hp=6;this.thrown=false;}update(time,dt,x,y){if(this.thrown)return null;this.thrown=true;return {x,y:y+1,vx:0,vy:0};}destroy(){this.destroyed=true;}} GorilaMecatronico.load=()=>Promise.resolve({});
@@ -199,31 +199,36 @@ test('the sword defeats a nearby enemy and touch selects an unlocked slot',async
 });
 
 
-test('mouse aiming sends the laser diagonally towards the cursor and lets it hit an elevated enemy',async()=>{
-    const game=await startGame({startWeapon:'pistola',enemyX:5,enemyY:3});game.step(1);
-    // The test camera maps this screen point to the enemy at (5, 3.7).
-    game.pointer('canvas','pointermove',{clientX:76.4,clientY:40.8});
-    game.pointer('canvas','pointerdown',{button:0,clientX:76.4,clientY:40.8});game.step(25);
-    const shot=game.effects.lasers[0];assert.ok(shot.dx>0&&shot.dy>0,'shot travels diagonally upwards');
-    assert.equal(game.effects.explosions.length,0,'one hit does not destroy the enemy');
-    game.pointer('canvas','pointerdown',{button:0,clientX:76.4,clientY:40.8});game.step(25);
-    assert.equal(game.effects.explosions.length,1,'aimed shots hit an elevated enemy');
-});
-
-test('touching the scene aims and fires; without a target keyboard shots remain horizontal',async()=>{
-    const game=await startGame({coarse:true,startWeapon:'pistola'});game.step(1);
-    game.pointer('canvas','pointerdown',{pointerType:'touch',clientX:85,clientY:20});game.step(10);
-    assert.ok(game.effects.lasers[0].dy>0,'touch aims upwards');assert.equal(game.el('aimMarker').hidden,false);
-    const keyboard=await startGame({startWeapon:'pistola'});keyboard.step(1);keyboard.key('KeyK');keyboard.step(10);
-    assert.equal(keyboard.effects.lasers[0].dy,0,'keyboard retains a useful default direction');
-});
-
-test('aiming behind and below Freddy turns the shot in both axes',async()=>{
+test('mouse and touch fire horizontally in the direction Freddy is facing',async()=>{
     const game=await startGame({startWeapon:'pistola'});game.step(1);
     game.pointer('canvas','pointerdown',{button:0,clientX:10,clientY:90});game.step(10);
-    assert.ok(game.effects.lasers[0].dx<0);assert.ok(game.effects.lasers[0].dy<0);
+    assert.equal(game.effects.lasers[0].dx,1);assert.equal(game.effects.lasers[0].dy,0);
+    game.step(20);game.key('KeyA');game.step(1);game.key('KeyA',false);
+    game.pointer('canvas','pointerdown',{button:0,clientX:95,clientY:10});game.step(10);
+    assert.equal(game.effects.lasers[1].dx,-1);assert.equal(game.effects.lasers[1].dy,0);
+    const touch=await startGame({coarse:true,startWeapon:'pistola'});touch.step(1);
+    touch.pointer('canvas','pointerdown',{pointerType:'touch',clientX:10,clientY:10});touch.step(10);
+    assert.equal(touch.effects.lasers[0].dx,1);assert.equal(touch.effects.lasers[0].dy,0);
 });
 
+test('secret crater leads to two enemies and grants one extra life before returning',async()=>{
+    const levelData={FINAL:50,plataformas:()=>[{a:-8,b:65,y:0}],crateres:()=>[8],craterSecreto:()=>8,gorilas:()=>[]};
+    const game=await startGame({levelData,startWeapon:'espada'});game.step(1);
+    game.key('KeyD');game.step(72);game.key('KeyD',false);game.key('ArrowDown');game.key('ArrowDown',false);game.step(1);
+    assert.ok(game.avatar.player.position.x < -100,'down enters the secret room');
+    game.key('ArrowUp');game.key('ArrowUp',false);game.step(1);
+    assert.ok(game.avatar.player.position.x < -100,'exit stays locked until reward');
+    game.key('KeyD');game.step(86);game.key('KeyD',false);game.key('KeyK');game.key('KeyK',false);game.step(40);
+    assert.equal(game.effects.explosions.length,1);
+    game.key('KeyD');game.step(48);game.key('KeyD',false);game.key('KeyK');game.key('KeyK',false);game.step(40);
+    assert.equal(game.effects.explosions.length,2);
+    game.key('KeyA');game.step(51);game.key('KeyA',false);game.step(1);
+    assert.equal(game.el('health').textContent,'♥ ♥ ♥ ♥ ','reward adds a life above the starting maximum');
+    game.key('KeyA');game.step(88);game.key('KeyA',false);game.key('ArrowUp');game.key('ArrowUp',false);game.step(1);
+    assert.ok(game.avatar.player.position.x>7&&game.avatar.player.position.x<9,'exit restores the previous level position');
+    game.key('ArrowDown');game.key('ArrowDown',false);game.step(1);
+    assert.ok(game.avatar.player.position.x>0,'reward cannot be claimed twice');
+});
 
 test('reaching the ship plays the shot and opening sequence before the next-level result',async()=>{
     const levelData={FINAL:14,plataformas:()=>[{a:-8,b:30,y:0}],crateres:()=>[],gorilas:()=>[]};

@@ -33,6 +33,13 @@ function crateres(platforms,random=Math.random){
     }
     return out;
 }
+function craterSecreto(positions,platforms,random=Math.random){
+    const candidates=positions.filter(x=>x>FINAL/2&&x<FINAL-35);
+    if(candidates.length)return candidates[Math.min(candidates.length-1,Math.floor(random()*candidates.length))];
+    const ground=platforms.filter(p=>p.y===0&&p.a>FINAL/2&&p.b<FINAL-20&&p.b-p.a>8);
+    const p=ground[Math.min(ground.length-1,Math.floor(random()*ground.length))];
+    return p?(p.a+p.b)/2:null;
+}
 function gorilas(platforms,random=Math.random){
     const ground=platforms.filter(p=>p.y===0),out=[];
     for(let base=112;base<FINAL-35;base+=170){
@@ -43,6 +50,6 @@ function gorilas(platforms,random=Math.random){
     }
     return out;
 }
-global.Nivel1Datos={FINAL,plataformas,pozos,crateres,gorilas};
+global.Nivel1Datos={FINAL,plataformas,pozos,crateres,craterSecreto,gorilas};
 if(typeof module!=='undefined')module.exports=global.Nivel1Datos;
 })(typeof window!=='undefined'?window:globalThis);

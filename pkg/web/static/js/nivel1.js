@@ -81,7 +81,7 @@ class Nivel1Visual {
             return {enemy,...spec};
         });
     }
-    setCraters(positions){
+    setCraters(positions,secret=null){
         for(const group of this.craterGroups)this.scene.remove(group);
         this.craterGroups=[];
         const t=this.three;
@@ -90,15 +90,47 @@ class Nivel1Visual {
             const vertices=this.craterGeometry.attributes.position;
             for(let i=1;i<vertices.count;i++){const rough=1+.13*Math.sin(i*2.7)+.06*Math.sin(i*5.1);vertices.setX(i,vertices.getX(i)*rough);vertices.setY(i,vertices.getY(i)*rough);}
             this.craterHoleGeometry=new t.CircleGeometry(1,24);
-            this.craterRim=new t.MeshBasicMaterial({map:this.textures.suelo,color:0xba9785,side:t.DoubleSide,toneMapped:false});
-            this.craterHole=new t.MeshBasicMaterial({color:0x241c29,side:t.DoubleSide,toneMapped:false});
+            this.craterRim=new t.MeshBasicMaterial({map:this.textures.suelo,color:0xffc7a2,side:t.DoubleSide,toneMapped:false});
+            this.craterHole=new t.MeshBasicMaterial({map:this.textures.suelo,color:0x59312a,side:t.DoubleSide,toneMapped:false});
+            this.secretRim=new t.MeshBasicMaterial({map:this.textures.suelo,color:0xffd18c,side:t.DoubleSide,toneMapped:false});
+            this.secretGlow=new t.MeshBasicMaterial({color:0x55dfcf,side:t.DoubleSide,toneMapped:false});
         }
         for(const x of positions){
             const group=new t.Group();group.position.set(x,.04,.2);
-            const rim=new t.Mesh(this.craterGeometry,this.craterRim);rim.scale.set(1.3,.25,1);rim.renderOrder=2;group.add(rim);
+            const rim=new t.Mesh(this.craterGeometry,x===secret?this.secretRim:this.craterRim);rim.scale.set(1.3,.25,1);rim.renderOrder=2;group.add(rim);
             const hole=new t.Mesh(this.craterHoleGeometry,this.craterHole);hole.scale.set(1.03,.14,1);hole.position.set(0,.025,.02);hole.renderOrder=2;group.add(hole);
+            if(x===secret){const glow=new t.Mesh(this.craterHoleGeometry,this.secretGlow);glow.scale.set(.32,.035,1);glow.position.set(0,.035,.04);glow.renderOrder=3;group.add(glow);}
             this.scene.add(group);this.craterGroups.push(group);
         }
+    }
+    setSecretRoom(visible,cleared=false,rewardTaken=false){
+        const t=this.three;
+        this.underground=visible;
+        if(!visible&&!this.secretRoom)return;
+        if(!this.secretRoom){
+            const room=new t.Group();room.position.set(-100,0,0);
+            const plane=(texture,color,x,y,z,w,h,order)=>{
+                const mesh=this.plane(texture,{color,transparent:false,depthWrite:true},order);
+                mesh.position.set(x,y,z);mesh.scale.set(w,h,1);room.add(mesh);return mesh;
+            };
+            const background=plane(this.textures.suelo,0x56352f,0,2.5,-3,26,18,-5);
+            const cave=this.plane(this.textures.cueva,{color:0xcfa494,depthWrite:false},-1);
+            cave.position.set(0,3,-1);cave.scale.set(21,12,1);room.add(cave);
+            plane(this.textures.suelo,0xa36f58,0,-1.7,-.1,20,3.4,1);
+            const archGeo=new t.CircleGeometry(1,32);
+            const exit=new t.Mesh(archGeo,new t.MeshBasicMaterial({map:this.textures.suelo,color:0xb8886c,side:t.DoubleSide,toneMapped:false}));
+            exit.position.set(-7.2,1.2,-.4);exit.scale.set(.9,1.45,1);exit.renderOrder=0;room.add(exit);
+            const opening=new t.Mesh(archGeo,new t.MeshBasicMaterial({map:this.textures.suelo,color:0x3a1c24,side:t.DoubleSide,toneMapped:false}));
+            opening.position.set(-7.2,1.2,-.35);opening.scale.set(.68,1.25,1);opening.renderOrder=0;room.add(opening);
+            const heart=new t.Shape();heart.moveTo(0,-.42);heart.bezierCurveTo(-.95,.15,-.55,.8,0,.4);heart.bezierCurveTo(.55,.8,.95,.15,0,-.42);
+            const glow=new t.Mesh(new t.ShapeGeometry(heart),new t.MeshBasicMaterial({color:0xff657e,side:t.DoubleSide,toneMapped:false}));
+            glow.position.set(0,1.2,.2);glow.renderOrder=3;room.add(glow);
+            this.scene.add(room);this.secretRoom={room,background,exit,glow};
+        }
+        this.secretRoom.room.visible=visible;
+        if(visible)this.secretRoom.background.scale.set(Math.max(26,this.camera.right-this.camera.left+4),Math.max(18,this.camera.top-this.camera.bottom+4),1);
+        this.secretRoom.glow.visible=visible&&cleared&&!rewardTaken;
+        this.secretRoom.exit.material.color.setHex(rewardTaken?0x8fffe4:0xb8886c);
     }
     buildGround(platforms) {
         const t=this.three,texture=this.textures.suelo;
@@ -232,12 +264,13 @@ class Nivel1Visual {
             const offset=((cameraX*layer.factor)%layer.width+layer.width)%layer.width;
             const first=-Math.floor(count/2);
             layer.tiles.forEach((tile,i)=>{
-                tile.visible=i<count;
+                tile.visible=i<count&&!this.underground;
                 tile.position.x=(first+i)*layer.width-offset;
                 tile.position.y=layer.bottom+layer.height/2;
             });
         }
         for(const b of this.backgroundEnemies||[]){
+            b.enemy.g.visible=!this.underground;
             b.enemy.update(time);
             const x=((b.enemy.x-cameraX*b.factor+24)%48+48)%48-24;
             b.enemy.g.position.set(x,b.y,b.z);

@@ -62,34 +62,34 @@ def alert(weapon,p,moving):
  else:
   zero();t=p*2*pi;pelvis.location.y+=.006*sin(t);rot('Torso',1.1*sin(t));rot('Cabeza',-1.6*sin(t-.3));ground_feet()
  t=p*2*pi
- # Hands remain raised and ready; the far arm balances the step.
- if weapon=='Pistola':near,elbow,far,far_elbow=86,-14,22,-30
- elif weapon=='Espada':near,elbow,far,far_elbow=118,-12,18,-23
- else:near,elbow,far,far_elbow=105,-12,22,-25
- sway=(3.0 if moving else 1.4)*sin(t-.25)
+ # Relaxed carry with an easy counter-swing; attack poses raise the weapon.
+ if weapon=='Pistola':near,elbow,far,far_elbow=24,-18,8,-12
+ elif weapon=='Espada':near,elbow,far,far_elbow=34,-15,8,-12
+ else:near,elbow,far,far_elbow=18,-12,8,-12
+ sway=(9.0 if moving else 1.4)*sin(t-.25)
  rot('Brazo cerca',near+sway);rot('Codo cerca',elbow+2*sin(t-.7))
  rot('Brazo lejos',far-(7 if moving else 1.2)*sin(t-.4));rot('Codo lejos',far_elbow+3*sin(t-.7))
 def attack(weapon,variant,p):
  alert(weapon,0,False)
  if weapon=='Pistola':
-  kick=pulse(p,.25,.40,.77);settle=sin(pi*p)
-  rot('Brazo cerca',86+(12 if variant==1 else 17)*kick)
-  rot('Codo cerca',-14-(10 if variant==1 else 15)*kick)
-  rot('Brazo lejos',22-7*kick);rot('Torso',(-5 if variant==1 else -8)*kick)
+  aim=smooth(p/.2)*(1-smooth((p-.75)/.25));kick=pulse(p,.25,.40,.77);settle=sin(pi*p)
+  rot('Brazo cerca',24+62*aim+(12 if variant==1 else 17)*kick)
+  rot('Codo cerca',-18+4*aim-(10 if variant==1 else 15)*kick)
+  rot('Brazo lejos',8+14*aim-7*kick);rot('Torso',(-5 if variant==1 else -8)*kick)
   rot('Cabeza',3*kick);pelvis.location.x=-.03*kick;pelvis.location.y+=.003*settle
  elif weapon=='Navaja':
   wind=pulse(p,.00,.16,.34);strike=pulse(p,.17,.40,.83)
   if variant==1:
-   rot('Brazo cerca',105-40*wind+15*strike);rot('Codo cerca',-12-45*wind+12*strike);rot('Torso',7*wind-5*strike)
+   rot('Brazo cerca',18-15*wind+100*strike);rot('Codo cerca',-12-45*wind+12*strike);rot('Torso',7*wind-5*strike)
   else:
-   rot('Brazo cerca',105+25*wind-55*strike);rot('Codo cerca',-12-25*wind+15*strike);rot('Torso',-5*wind+7*strike)
+   rot('Brazo cerca',18+70*wind+45*strike);rot('Codo cerca',-12-25*wind+15*strike);rot('Torso',-5*wind+7*strike)
   rot('Cabeza',-3*wind+2*strike)
  else:
   wind=pulse(p,.00,.18,.38);strike=pulse(p,.18,.42,.90)
   if variant==1:
-   rot('Brazo cerca',118+32*wind-110*strike);rot('Codo cerca',-12-20*wind+10*strike);rot('Torso',-7*wind+10*strike)
+   rot('Brazo cerca',34+115*wind+15*strike);rot('Codo cerca',-15-20*wind+10*strike);rot('Torso',-7*wind+10*strike)
   else:
-   rot('Brazo cerca',118-65*wind+55*strike);rot('Codo cerca',-12-25*wind+10*strike);rot('Torso',7*wind-10*strike)
+   rot('Brazo cerca',34+20*wind+120*strike);rot('Codo cerca',-15-25*wind+10*strike);rot('Torso',7*wind-10*strike)
   rot('Cabeza',3*wind-4*strike)
  ground_feet()
 def base_pose(name,i):
@@ -124,7 +124,7 @@ if partial:
 else:manifest=[];anchors={};hips={}
 for name,count,duration,loop,layer,make in clips:
  if preview and name not in selected:continue
- if partial and not ('Navaja' in name or 'Espada' in name):continue
+ if partial and not any(weapon in name for weapon in ('Navaja','Pistola','Espada')):continue
  visibility(layer);anchors[name]=[];hips[name]=[]
  for i in (selected[name] if preview else range(count)):
   make(i,count)

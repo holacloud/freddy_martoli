@@ -19,21 +19,24 @@ const player = new THREE.Group();scene.add(player);
 const avatar = new FreddySprite(player, THREE);
 let alienAtlas;
 let mouseTarget=null, touchDirection=0, moveDirection=0, stickPointer=null, mouseControls=false;
-let aimScreen=null;
-const aimRaycaster=new THREE.Raycaster(),aimPlane=new THREE.Plane(new THREE.Vector3(0,0,1),-.5),aimPointer=new THREE.Vector2(),aimWorld=new THREE.Vector3();
+let secret=null,room=null;
+const roomPlatforms=[{a:-109,b:-91,y:0}];
 const coarsePointer=matchMedia('(any-pointer: coarse)');
 const JET_CAPACITY=1.5, JET_RECHARGE=JET_CAPACITY/3, JET_ACCELERATION=11;
 let equipTime=0,jetFuel=JET_CAPACITY,jetPulse=0,jetBoosting=false,pendingAttack=null,noticeTime=0;
 let enemies=[], shots=[], rocks=[], craterSpawns=[], gorillaSpawns=[], cinematic=null, state='title', returnTo='playing', keys={}, health=3, energy=100, px=2,py=0,vy=0,facing=1,grounded=true,invulnerable=0,punchTime=0,shotCooldown=0,gameTime=0, hintTimer=0, lastHint='', deathRemaining=0, lavaRemaining=0, visualTime=0;
 function reset(){
-    sonido.detener();inventory.reset();objetos.reset();equipTime=0;jetFuel=JET_CAPACITY;jetPulse=0;jetBoosting=false;pendingAttack=null;noticeTime=0;aimScreen=null;
-    $('aimMarker').hidden=true;$('pickupNotice').hidden=true;updateInventory();
+    sonido.detener();inventory.reset();objetos.reset();equipTime=0;jetFuel=JET_CAPACITY;jetPulse=0;jetBoosting=false;pendingAttack=null;noticeTime=0;
+    if(room){for(const e of room.enemies)if(e.alive)e.destroy();for(const rock of room.rocks)quitarRoca(rock);room=null;levelVisual.setSecretRoom?.(false);resize();}
+    $('pickupNotice').hidden=true;updateInventory();
     for(const e of enemies)if(e.alive)e.destroy();for(const shot of shots)efectos.quitarLaser(shot.mesh);
     for(const rock of rocks)quitarRoca(rock);if(cinematic?.laser)efectos.quitarLaser(cinematic.laser.mesh);efectos.clear();
     enemies=[];shots=[];rocks=[];cinematic=null;
     craterSpawns=Nivel1Datos.crateres(platforms).map(x=>({x,spawned:false}));
     gorillaSpawns=Nivel1Datos.gorilas(platforms).map(x=>({x,spawned:false}));
-    levelVisual.setCraters(craterSpawns.map(s=>s.x));salida.abrir(0);
+    const special=Nivel1Datos.craterSecreto?.(craterSpawns.map(s=>s.x),platforms);secret=special==null?null:{x:special,completed:false};
+    if(secret&&!craterSpawns.some(s=>s.x===special))craterSpawns.push({x:special,spawned:false});
+    levelVisual.setCraters(craterSpawns.map(s=>s.x),special);salida.abrir(0);
     health=3;energy=100;px=2;py=0;vy=0;facing=1;grounded=true;invulnerable=0;punchTime=0;shotCooldown=0;gameTime=0;keys={};lastHint='';deathRemaining=0;lavaRemaining=0;
     player.visible=true;player.scale.set(1,1,1);avatar.reset();
 }
@@ -49,7 +52,7 @@ $('soundMuted').onchange=()=>sonido.setMuted($('soundMuted').checked);
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.tab').forEach(t=>t.hidden=t.id!=='tab-'+b.dataset.tab)});
 $('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.();};
 let quality=localStorage.getItem('freddy-quality')||'normal';$('quality').value=quality;function applyQuality(){renderer.shadowMap.enabled=quality==='rtx'||quality==='ultra';sun.intensity=quality==='rtx'||quality==='ultra'?1.5:1.05;hemi.intensity=quality==='basic'?.95:1.05;resize();} $('quality').onchange=()=>{quality=$('quality').value;localStorage.setItem('freddy-quality',quality);applyQuality();};
-function resize(){const w=window.innerWidth,h=window.innerHeight;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,quality==='ultra'?1.5:quality==='basic'?.65:1));renderer.setSize(w,h);const aspect=w/h;const halfH=aspect<1?8:6.5;camera.left=-halfH*aspect;camera.right=halfH*aspect;camera.top=halfH;camera.bottom=-halfH;camera.updateProjectionMatrix();}window.addEventListener('resize',resize);applyQuality();
+function resize(){const w=window.innerWidth,h=window.innerHeight;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,quality==='ultra'?1.5:quality==='basic'?.65:1));renderer.setSize(w,h);const aspect=w/h;const halfH=room?Math.max(6.5,10/aspect):(aspect<1?8:6.5);camera.left=-halfH*aspect;camera.right=halfH*aspect;camera.top=halfH;camera.bottom=-halfH;camera.updateProjectionMatrix();}window.addEventListener('resize',resize);applyQuality();
 function updateInventory(){
     document.querySelectorAll('[data-slot]').forEach(button=>{
         const item=Inventario.ITEMS[Number(button.dataset.slot)],owned=inventory.tiene(item.id);
@@ -64,22 +67,14 @@ function selectItem(index){
     pendingAttack=null;equipTime=.4;avatar.playOnce('Cambiar');updateInventory();
 }
 document.querySelectorAll('[data-slot]').forEach(button=>button.addEventListener('click',()=>selectItem(Number(button.dataset.slot))));
-function aimAtScreen(e){aimScreen={x:e.clientX,y:e.clientY,type:e.pointerType};}
-function aimDirection(){
-    if(!aimScreen)return {dx:facing,dy:0,target:null};
-    const rect=renderer.domElement.getBoundingClientRect();
-    aimPointer.set((aimScreen.x-rect.left)/rect.width*2-1,1-(aimScreen.y-rect.top)/rect.height*2);
-    camera.updateMatrixWorld();aimRaycaster.setFromCamera(aimPointer,camera);
-    if(!aimRaycaster.ray.intersectPlane(aimPlane,aimWorld))return {dx:facing,dy:0,target:null};
-    const target={x:aimWorld.x,y:aimWorld.y},dx=target.x-px,dy=target.y-(py+1.44),length=Math.hypot(dx,dy);
-    return length>.001?{dx:dx/length,dy:dy/length,target}:{dx:facing,dy:0,target:null};
-}
 function action(code,down,repeat=false){
     if(code==='Escape'&&down&&!repeat){if(state==='playing'||state==='title')pause();else if(state==='paused')resume();return;}
     if(state!=='playing')return;
     const slot=/^(?:Digit|Numpad)([1-4])$/.exec(code);
     if(slot){if(down&&!repeat)selectItem(Number(slot[1])-1);return;}
     keys[code]=down;if(!down||repeat)return;
+    if(['ArrowDown','KeyS'].includes(code)&&!room&&secret&&!secret.completed&&grounded&&py<.1&&Math.abs(px-secret.x)<1.15){entrarSala();return;}
+    if(['ArrowUp','KeyW','Space'].includes(code)&&room&&room.reward&&grounded&&Math.abs(px+107.2)<1.3){salirSala();return;}
     if(['ArrowUp','KeyW','Space'].includes(code)){
         if(grounded){vy=10.4;grounded=false;}
         // A short tap (including the mouse wheel) produces a brief impulse.
@@ -88,8 +83,7 @@ function action(code,down,repeat=false){
     if(!['Attack','KeyJ','KeyZ','KeyK','KeyX'].includes(code)||equipTime>0||pendingAttack)return;
     const selected=inventory.selected;
     if(selected==='pistola'&&shotCooldown<=0&&energy>=18){
-        const aim=aimDirection();if(Math.abs(aim.dx)>.01)facing=aim.dx<0?-1:1;
-        energy-=18;shotCooldown=.35;avatar.playAttack('pistola');pendingAttack={kind:'pistola',delay:.12,...aim,dir:facing};
+        energy-=18;shotCooldown=.35;avatar.playAttack('pistola');pendingAttack={kind:'pistola',delay:.12,dx:facing,dy:0,dir:facing};
     }else if((selected==='navaja'||selected==='espada')&&punchTime<=0){
         punchTime=selected==='espada'?.62:.45;avatar.playAttack(selected);
         pendingAttack={kind:selected,delay:selected==='espada'?.19:.12,dir:facing};
@@ -99,9 +93,8 @@ function resolveAttack(){
     const attack=pendingAttack;pendingAttack=null;if(!attack)return;
     if(attack.kind==='pistola'){
         sonido.disparo();const [handX,handY]=avatar.handAnchor();
-        let dx=attack.dx,dy=attack.dy;
-        const x=px+attack.dir*handX+dx*.62,y=py+handY+dy*.62;
-        if(attack.target){const tx=attack.target.x-x,ty=attack.target.y-y,length=Math.hypot(tx,ty);if(length>.1&&tx*dx+ty*dy>0){dx=tx/length;dy=ty/length;}}
+        const dx=attack.dx,dy=0;
+        const x=px+attack.dir*handX+dx*.62,y=py+handY;
         const mesh=efectos.crearLaser(x,y,dx,dy);shots.push({mesh,x,y,dx,dy,dir:attack.dir,life:1.7});
     }else{
         const reach=attack.kind==='espada'?2.15:1.4,amount=attack.kind==='espada'?2:1;
@@ -136,16 +129,15 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])stick.addEv
 renderer.domElement.addEventListener('pointerdown',e=>{
     if(state!=='playing')return;
     if(e.pointerType==='touch'||e.pointerType==='pen'){
-        if(inventory.selected==='pistola'){e.preventDefault();aimAtScreen(e);action('Attack',true);action('Attack',false);}
+        if(inventory.selected==='pistola'){e.preventDefault();action('Attack',true);action('Attack',false);}
         return;
     }
     if(e.pointerType!=='mouse')return;
     e.preventDefault();
-    if(e.button===2){const rect=renderer.domElement.getBoundingClientRect();mouseTarget=camera.position.x+camera.left+(e.clientX-rect.left)/rect.width*(camera.right-camera.left);mouseTarget=Math.max(-7,Math.min(levelEnd+3,mouseTarget));}
-    else if(e.button===0){aimAtScreen(e);action('Attack',true);action('Attack',false);}
+    if(e.button===2){const rect=renderer.domElement.getBoundingClientRect();mouseTarget=camera.position.x+camera.left+(e.clientX-rect.left)/rect.width*(camera.right-camera.left);mouseTarget=room?Math.max(-108.5,Math.min(-91.5,mouseTarget)):Math.max(-7,Math.min(levelEnd+3,mouseTarget));}
+    else if(e.button===0){action('Attack',true);action('Attack',false);}
     else if(e.button===1){action('KeyJ',true);action('KeyJ',false);}
 });
-renderer.domElement.addEventListener('pointermove',e=>{if(state==='playing'&&e.pointerType==='mouse')aimAtScreen(e);});
 renderer.domElement.addEventListener('wheel',e=>{
     if(state!=='playing')return;
     e.preventDefault();
@@ -154,7 +146,7 @@ renderer.domElement.addEventListener('wheel',e=>{
 renderer.domElement.addEventListener('contextmenu',e=>{if(state==='playing')e.preventDefault();});
 function hit(e,amount=1,dir=facing){
     if(e.emerging)return;e.hp-=amount;
-    if(e.hp<=0){e.alive=false;if(e.kind==='gorila')e.destroy();else{efectos.explotarAlien(e);sonido.medusa();if(!inventory.tiene('pistola'))objetos.spawn('pistola',e.x,e.y);}}
+    if(e.hp<=0){e.alive=false;if(e.kind==='gorila')e.destroy();else{efectos.explotarAlien(e);sonido.medusa();if(!room&&!inventory.tiene('pistola'))objetos.spawn('pistola',e.x,e.y);}}
     else if(e.kind!=='gorila')e.x+=dir*.55;
 }
 function segmentHit(x0,y0,x1,y1,e){
@@ -171,13 +163,36 @@ function caerEnLava(){
     // Lava costs a life even during the invulnerability after an enemy hit.
     health=Math.max(0,health-1);invulnerable=1.5;vy=0;lavaRemaining=1.05;
     efectos.llamarada(px,-2.05);player.visible=false;setState('lava');sonido.lava();
-    $('health').textContent='♥ '.repeat(health)+'♡ '.repeat(3-health);
+    $('health').textContent='♥ '.repeat(health)+'♡ '.repeat(Math.max(0,3-health));
 }
 function terminarCaidaEnLava(){
     if(health<=0){setState('dead');sonido.muerte();return;}
     const previous=platforms.filter(p=>p.y===0&&p.a<px).sort((a,b)=>a.a-b.a).at(-1);
     px=previous?Math.max(2,previous.a+2,Math.min(px-2,previous.b-2)):2;
     py=2;vy=0;grounded=false;player.position.set(px,py,0);player.visible=true;avatar.reset();setState('playing');
+}
+function entrarSala(){
+    const previousEnemies=enemies,previousRocks=rocks;
+    for(const e of previousEnemies)if(e.g)e.g.visible=false;
+    for(const rock of previousRocks)rock.mesh.visible=false;
+    for(const shot of shots)efectos.quitarLaser(shot.mesh);shots=[];
+    room={returnX:px,enemies:previousEnemies,rocks:previousRocks,reward:false};
+    enemies=[];rocks=[];pendingAttack=null;mouseTarget=null;vy=0;py=0;px=-107.2;grounded=true;facing=1;invulnerable=1;
+    for(const x of [-98,-94])enemies.push(new AlienClase1(scene,THREE,alienAtlas,x));
+    player.position.set(px,py,0);camera.position.x=-100;levelVisual.setSecretRoom?.(true,false);resize();
+    $('pickupNotice').textContent='CÁMARA OCULTA · DERROTA A LAS DOS MEDUSAS';$('pickupNotice').hidden=false;noticeTime=4;lastHint='';
+}
+function salirSala(){
+    if(!room||!room.reward)return;
+    for(const e of enemies)if(e.alive)e.destroy();
+    for(const shot of shots)efectos.quitarLaser(shot.mesh);shots=[];
+    for(const rock of rocks)quitarRoca(rock);
+    efectos.clear();
+    const saved=room;enemies=saved.enemies;rocks=saved.rocks;room=null;
+    for(const e of enemies)if(e.g)e.g.visible=true;
+    for(const rock of rocks)rock.mesh.visible=true;
+    px=saved.returnX;py=0;vy=0;grounded=true;invulnerable=1.5;mouseTarget=null;pendingAttack=null;
+    player.position.set(px,py,0);camera.position.x=px;levelVisual.setSecretRoom?.(false);resize();lastHint='';
 }
 function spawnEncounters(){
     // Trigger near the visible edge so the emergence and depth jump can be seen.
@@ -231,16 +246,16 @@ function actualizarEntrada(dt){
     avatar.update(dt,{grounded:true,vy:0,crouch:false,moving:walking,weapon:'pistola'});
     if(t>=4.7)setState('won');
 }
-function update(dt){gameTime+=dt;equipTime=Math.max(0,equipTime-dt);if(pendingAttack){pendingAttack.delay-=dt;if(pendingAttack.delay<=0)resolveAttack();}if(noticeTime>0){noticeTime-=dt;if(noticeTime<=0)$('pickupNotice').hidden=true;}invulnerable=Math.max(0,invulnerable-dt);punchTime=Math.max(0,punchTime-dt);shotCooldown=Math.max(0,shotCooldown-dt);energy=Math.min(100,energy+12*dt);const keyboardDir=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);let dir=keyboardDir||touchDirection;const crouch=!!(keys.ArrowDown||keys.KeyS);let distance=(crouch?2.1:5)*dt;if(!dir&&mouseTarget!==null){const delta=mouseTarget-px;if(Math.abs(delta)<.08)mouseTarget=null;else{dir=Math.sign(delta);distance=Math.min(distance,Math.abs(delta));}}moveDirection=dir;if(dir)facing=dir;px=Math.max(-7,Math.min(levelEnd+3,px+dir*distance));if(inventory.selected==='pistola'){const a=pendingAttack?.kind==='pistola'?pendingAttack:aimDirection();if(Math.abs(a.dx)>.01)facing=a.dx<0?-1:1;}const wasGrounded=grounded;const prevY=py;
+function update(dt){gameTime+=dt;equipTime=Math.max(0,equipTime-dt);if(pendingAttack){pendingAttack.delay-=dt;if(pendingAttack.delay<=0)resolveAttack();}if(noticeTime>0){noticeTime-=dt;if(noticeTime<=0)$('pickupNotice').hidden=true;}invulnerable=Math.max(0,invulnerable-dt);punchTime=Math.max(0,punchTime-dt);shotCooldown=Math.max(0,shotCooldown-dt);energy=Math.min(100,energy+12*dt);const keyboardDir=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);let dir=keyboardDir||touchDirection;const crouch=!!(keys.ArrowDown||keys.KeyS);let distance=(crouch?2.1:5)*dt;if(!dir&&mouseTarget!==null){const delta=mouseTarget-px;if(Math.abs(delta)<.08)mouseTarget=null;else{dir=Math.sign(delta);distance=Math.min(distance,Math.abs(delta));}}moveDirection=dir;if(dir)facing=dir;px=room?Math.max(-108.5,Math.min(-91.5,px+dir*distance)):Math.max(-7,Math.min(levelEnd+3,px+dir*distance));const wasGrounded=grounded;const prevY=py;
 const jetHeld=!!(keys.ArrowUp||keys.KeyW||keys.Space);jetBoosting=false;
 let jetBurn=0;if(inventory.tiene('jetpack')){
     if(!grounded&&(jetHeld||jetPulse>0)&&jetFuel>0){jetBurn=Math.min(dt,jetFuel);jetFuel=Math.max(0,jetFuel-jetBurn);jetBoosting=jetBurn>0;}
     else if(grounded)jetFuel=Math.min(JET_CAPACITY,jetFuel+JET_RECHARGE*dt);
 }
-jetPulse=Math.max(0,jetPulse-dt);vy-=24*dt;vy+=JET_ACCELERATION*jetBurn;py+=vy*dt;grounded=false;for(const p of platforms){if(px>p.a-.25&&px<p.b+.25&&vy<=0&&prevY>=p.y-.03&&py<=p.y){py=p.y;vy=0;grounded=true;}}if(!wasGrounded&&grounded&&!avatar.lock)avatar.playOnce('Aterrizar');if(py< -2){caerEnLava();return;}
-for(const id of objetos.update(gameTime,px,py)){const item=id==='jetpack'?Inventario.JETPACK:Inventario.ITEMS.find(i=>i.id===id);$('pickupNotice').textContent=id==='jetpack'?'JETPACK OBTENIDO · MANTÉN SALTO PARA IMPULSARTE':item.nombre.toUpperCase()+' OBTENIDA · '+(coarsePointer.matches?'TOCA SU CASILLA':'PULSA '+(Inventario.ITEMS.indexOf(item)+1));$('pickupNotice').hidden=false;noticeTime=3;updateInventory();}
+jetPulse=Math.max(0,jetPulse-dt);vy-=24*dt;vy+=JET_ACCELERATION*jetBurn;py+=vy*dt;grounded=false;for(const p of (room?roomPlatforms:platforms)){if(px>p.a-.25&&px<p.b+.25&&vy<=0&&prevY>=p.y-.03&&py<=p.y){py=p.y;vy=0;grounded=true;}}if(!wasGrounded&&grounded&&!avatar.lock)avatar.playOnce('Aterrizar');if(py< -2){caerEnLava();return;}
+for(const id of (room?[]:objetos.update(gameTime,px,py))){const item=id==='jetpack'?Inventario.JETPACK:Inventario.ITEMS.find(i=>i.id===id);$('pickupNotice').textContent=id==='jetpack'?'JETPACK OBTENIDO · MANTÉN SALTO PARA IMPULSARTE':item.nombre.toUpperCase()+' OBTENIDA · '+(coarsePointer.matches?'TOCA SU CASILLA':'PULSA '+(Inventario.ITEMS.indexOf(item)+1));$('pickupNotice').hidden=false;noticeTime=3;updateInventory();}
 player.position.set(px,py,0);player.rotation.y=facing<0?-1.05:1.05;player.visible=state==='dying'||invulnerable<=0||Math.floor(invulnerable*12)%2===0;
-spawnEncounters();
+if(!room)spawnEncounters();
 for(const e of enemies){
     if(!e.alive)continue;
     const thrown=e.kind==='gorila'?e.update(gameTime,dt,px,py):e.update(gameTime);
@@ -254,14 +269,16 @@ for(let i=shots.length-1;i>=0;i--){
     if(target){s.x=oldX+(s.x-oldX)*nearest;s.y=oldY+(s.y-oldY)*nearest;hit(target,1,s.dir);s.life=0;}
     efectos.moverLaser(s.mesh,s.x,s.y,dt);if(s.life<=0){efectos.quitarLaser(s.mesh);shots.splice(i,1);}
 }
-if(state==='playing'&&px>=levelEnd-2&&grounded)comenzarEntrada();$('health').textContent='♥ '.repeat(health)+'♡ '.repeat(3-health);$('energy').style.width=energy+'%';const hasJetpack=inventory.tiene('jetpack'),jetPercent=hasJetpack?Math.round(jetFuel/JET_CAPACITY*100):0;$('jetEnergy').style.width=jetPercent+'%';$('jetGauge').setAttribute('aria-valuenow',String(jetPercent));$('jetMeter').classList.toggle('unavailable',!hasJetpack);$('jetMeter').title=hasJetpack?'Energía del jetpack':'Encuentra el jetpack';$('progress').style.width=Math.max(0,Math.min(100,px/(levelEnd-2)*100))+'%';
-const hint=px<8?(coarsePointer.matches?'DESLIZA EL JOYSTICK  ·  MOVERSE':'A / D, ← / → O CLIC DERECHO  ·  MOVERSE'):px<18?(coarsePointer.matches?'TOCA EL ESCENARIO PARA APUNTAR Y DISPARAR':'APUNTA CON EL RATÓN  ·  CLIC IZQUIERDO PARA DISPARAR'):px<25?'SALTA SOBRE LA LAVA':px<34?(coarsePointer.matches?'SELECCIONA UN OBJETO Y PULSA ATACAR':'ESPACIO, ↑, W O RUEDA ARRIBA  ·  SALTAR'):px<45?'EL LÁSER SE RECARGA CON EL TIEMPO':px<55?'¡CUIDADO CON LAS MEDUSAS ALIENÍGENAS!':px<65?'USA LAS PLATAFORMAS PARA EVITAR EL PELIGRO':px>levelEnd-35?'LA NAVE ESTÁ CERCA':'AVANZA HASTA LA NAVE';if(hint!==lastHint){lastHint=hint;hintTimer=4;}hintTimer-=dt;$('hint').textContent=hint;$('hint').style.opacity=hintTimer>0?'1':'0';}
-let last=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.04);last=now;if(state!=='paused'){visualTime+=dt;efectos.update(dt);}if(state==='playing'){update(dt);avatar.update(dt,{grounded,vy,crouch:!!(keys.ArrowDown||keys.KeyS),moving:moveDirection!==0,weapon:inventory.selected});}else if(state==='lava'){lavaRemaining-=dt;if(lavaRemaining<=0)terminarCaidaEnLava();}else if(state==='dying'){avatar.update(dt,{grounded:true,vy:0,crouch:false,moving:false,weapon:inventory.selected});deathRemaining-=dt;if(deathRemaining<=0)setState('dead');}else if(state==='cinematic'){actualizarEntrada(dt);}else if(state==='title'){avatar.update(dt,{grounded:true,vy:0,crouch:false,moving:false,weapon:inventory.selected});}avatar.orient(facing,player.rotation.y);const aim=pendingAttack?.kind==='pistola'?pendingAttack:aimDirection();
-const aimAngle=state==='cinematic'?0:inventory.selected==='pistola'?Math.atan2(aim.dy,aim.dx):null;
-equipo.update(inventory,facing,player.rotation.y,jetBoosting,aimAngle,state==='paused'?0:dt);
-const showMarker=state==='playing'&&inventory.selected==='pistola'&&aimScreen?.type!=='mouse'&&!!aimScreen;
-$('aimMarker').hidden=!showMarker;if(showMarker){$('aimMarker').style.left=aimScreen.x+'px';$('aimMarker').style.top=aimScreen.y+'px';}
-renderer.domElement.style.cursor=state==='playing'&&inventory.selected==='pistola'?'crosshair':'';const targetX=state==='title'?8:px;camera.position.x+=(targetX-camera.position.x)*Math.min(1,dt*3);camera.position.y=7;camera.position.z=20;camera.lookAt(camera.position.x,2.5,0);sun.position.x=camera.position.x-5;sun.target.position.x=camera.position.x;levelVisual.update(camera.position.x,visualTime);renderer.render(scene,camera);}Promise.all([
+if(room){
+    const cleared=enemies.every(e=>!e.alive);
+    levelVisual.setSecretRoom?.(true,cleared,room.reward);
+    if(cleared&&!room.reward&&Math.abs(px+100)<.8&&Math.abs(py)<1.5){room.reward=true;secret.completed=true;health++;$('pickupNotice').textContent='¡VIDA EXTRA! · VUELVE A LA ENTRADA Y PULSA SALTO';$('pickupNotice').hidden=false;noticeTime=5;levelVisual.setSecretRoom?.(true,true,true);}
+}
+if(!room&&state==='playing'&&px>=levelEnd-2&&grounded)comenzarEntrada();$('health').textContent='♥ '.repeat(health)+'♡ '.repeat(Math.max(0,3-health));$('energy').style.width=energy+'%';const hasJetpack=inventory.tiene('jetpack'),jetPercent=hasJetpack?Math.round(jetFuel/JET_CAPACITY*100):0;$('jetEnergy').style.width=jetPercent+'%';$('jetGauge').setAttribute('aria-valuenow',String(jetPercent));$('jetMeter').classList.toggle('unavailable',!hasJetpack);$('jetMeter').title=hasJetpack?'Energía del jetpack':'Encuentra el jetpack';$('progress').style.width=Math.max(0,Math.min(100,(room?room.returnX:px)/(levelEnd-2)*100))+'%';
+const hint=room?(room.reward?'VUELVE A LA ENTRADA Y PULSA SALTO':enemies.some(e=>e.alive)?'DERROTA A LAS MEDUSAS':'RECOGE LA VIDA EXTRA'):secret&&!secret.completed&&Math.abs(px-secret.x)<2?'CRÁTER EXTRAÑO · PULSA ABAJO PARA ENTRAR':px<8?(coarsePointer.matches?'DESLIZA EL JOYSTICK  ·  MOVERSE':'A / D, ← / → O CLIC DERECHO  ·  MOVERSE'):px<18?(coarsePointer.matches?'PULSA ATACAR PARA USAR TU ARMA':'CLIC IZQUIERDO PARA USAR TU ARMA'):px<25?'SALTA SOBRE LA LAVA':px<34?(coarsePointer.matches?'SELECCIONA UN OBJETO Y PULSA ATACAR':'ESPACIO, ↑, W O RUEDA ARRIBA  ·  SALTAR'):px<45?'EL LÁSER SE RECARGA CON EL TIEMPO':px<55?'¡CUIDADO CON LAS MEDUSAS ALIENÍGENAS!':px<65?'USA LAS PLATAFORMAS PARA EVITAR EL PELIGRO':px>levelEnd-35?'LA NAVE ESTÁ CERCA':'AVANZA HASTA LA NAVE';if(hint!==lastHint){lastHint=hint;hintTimer=4;}hintTimer-=dt;$('hint').textContent=hint;$('hint').style.opacity=hintTimer>0?'1':'0';}
+let last=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.04);last=now;if(state!=='paused'){visualTime+=dt;efectos.update(dt);}if(state==='playing'){update(dt);avatar.update(dt,{grounded,vy,crouch:!!(keys.ArrowDown||keys.KeyS),moving:moveDirection!==0,weapon:inventory.selected});}else if(state==='lava'){lavaRemaining-=dt;if(lavaRemaining<=0)terminarCaidaEnLava();}else if(state==='dying'){avatar.update(dt,{grounded:true,vy:0,crouch:false,moving:false,weapon:inventory.selected});deathRemaining-=dt;if(deathRemaining<=0)setState('dead');}else if(state==='cinematic'){actualizarEntrada(dt);}else if(state==='title'){avatar.update(dt,{grounded:true,vy:0,crouch:false,moving:false,weapon:inventory.selected});}avatar.orient(facing,player.rotation.y);
+equipo.update(inventory,facing,player.rotation.y,jetBoosting,null,state==='paused'?0:dt);
+renderer.domElement.style.cursor='';const targetX=room?-100:state==='title'?8:px;camera.position.x+=(targetX-camera.position.x)*Math.min(1,dt*3);camera.position.y=7;camera.position.z=20;camera.lookAt(camera.position.x,2.5,0);sun.position.x=camera.position.x-5;sun.target.position.x=camera.position.x;levelVisual.update(camera.position.x,visualTime);renderer.render(scene,camera);}Promise.all([
     avatar.load(Array.from({length:FREDDY_LAYERS_V2.atlasCount},(_,i)=>`/sprites/freddy-capas-v2-${i}.png`)),
     AlienClase1.load(THREE,'/sprites/alien-clase-1.png'),
     Nivel1Visual.load(THREE),

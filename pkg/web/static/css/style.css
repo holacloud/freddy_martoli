@@ -41,6 +41,3 @@
 @media(max-width:700px){.energy-row{gap:5px}.energy-meters{gap:5px}#inventory .inventory-empty{width:48px;height:48px}#inventory .inventory-empty span{font-size:6px}}
 @media(max-height:500px){#inventory .inventory-empty{width:42px;height:42px}#inventory .inventory-empty span{font-size:6px}}
 
-#aimMarker{position:fixed;z-index:6;width:26px;height:26px;transform:translate(-50%,-50%);border:1px solid #a7fff5;border-radius:50%;box-shadow:0 0 7px #58d9e8;pointer-events:none}
-#aimMarker::before,#aimMarker::after{content:'';position:absolute;left:50%;top:50%;background:#c9fff9;transform:translate(-50%,-50%)}
-#aimMarker::before{width:14px;height:1px}#aimMarker::after{width:1px;height:14px}
