@@ -14,8 +14,10 @@ class EquipoVisual {
     constructor(parent,three,textures,avatar){
         this.three=three;this.textures=textures;this.avatar=avatar;this.root=new three.Group();parent.add(this.root);
         this.held={};
-        for(const [id,w,h] of [['navaja',.68,.42],['pistola',.72,.55],['espada',1.25,.48]]){
-            const mesh=this.plane(textures[id],2);mesh.scale.set(w,h,1);this.held[id]={mesh,w};this.root.add(mesh);
+        // UVs identify the centre of each grip, so it remains under the glove
+        // even as the arm rotates or the artwork has transparent margins.
+        for(const [id,w,h,u,v] of [['navaja',.68,.42,31/128,67/128],['pistola',.72,.55,49/128,83/128],['espada',1.25,.48,29/128,64/128]]){
+            const mesh=this.plane(textures[id],1.05);mesh.scale.set(w,h,1);this.held[id]={mesh,w,h,u,v};this.root.add(mesh);
         }
         this.gunHolster=this.plane(textures.pistola,.8);this.gunHolster.scale.set(.42,.34,1);this.gunHolster.position.set(.10,1.02,-.04);this.gunHolster.rotation.z=-1.05;this.root.add(this.gunHolster);
         this.swordBack=this.plane(textures.espada,.8);this.swordBack.scale.set(1.05,.4,1);this.swordBack.position.set(-.23,1.55,-.05);this.swordBack.rotation.z=2.15;this.root.add(this.swordBack);
@@ -39,25 +41,38 @@ class EquipoVisual {
         this.root.rotation.y=-yaw;this.root.scale.x=facing<0?-1:1;
         const down=this.avatar.current==='Derrota';this.root.visible=!down;
         const anchor=this.avatar.handAnchor();
+        const usingKnife=/^Navaja[12]$/.test(this.avatar.current)&&this.avatar.lock;
+        const activeWeapon=usingKnife?'navaja':inventory.selected;
         for(const [id,part] of Object.entries(this.held)){
             const switching=this.avatar.current==='Cambiar';
-            part.mesh.visible=inventory.selected===id;
+            part.mesh.visible=activeWeapon===id;
             const [x,y,anchorAngle]=anchor;
             const gunAngle=Number.isFinite(aimAngle)?(facing<0?Math.PI-aimAngle:aimAngle):anchorAngle;
-            const angle=id==='pistola'?gunAngle+(this.avatar.recoil?.()||0):anchorAngle,offset=part.w*.36;
-            let px=x+Math.cos(angle)*offset,py=y+Math.sin(angle)*offset,rotation=angle;
+            // Tilt the upright blade slightly forward so the body does not hide it.
+            let angle=id==='pistola'?gunAngle+(this.avatar.recoil?.()||0):id==='espada'?anchorAngle+2.55:anchorAngle;
+            if(id==='espada'&&/^Espada[12]$/.test(this.avatar.current)&&this.avatar.lock){
+                const p=Math.max(0,Math.min(1,this.avatar.elapsed/this.avatar.lock.duration));
+                const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+                const rest=anchorAngle+2.55,variant=this.avatar.current==='Espada1';
+                const start=variant?2.35:-.35,end=variant?-.35:2.25;
+                if(p<.18)angle=rest+(start-rest)*smooth(p/.18);
+                else if(p<.62)angle=start+(end-start)*smooth((p-.18)/.44);
+                else angle=end+(rest-end)*smooth((p-.62)/.38);
+            }
+            const dx=(.5-part.u)*part.w,dy=(part.v-.5)*part.h,c=Math.cos(angle),s=Math.sin(angle);
+            let px=x+c*dx-s*dy,py=y+s*dx+c*dy,rotation=angle;
             if(switching){
                 const start=id==='espada'?[-.23,1.55,2.15]:id==='pistola'?[.10,1.02,-1.05]:[.10,1.0,-1.2];
                 const phase=Math.min(1,this.avatar.elapsed/.4),blend=phase*phase*(3-2*phase);
                 px=start[0]+(px-start[0])*blend;py=start[1]+(py-start[1])*blend;rotation=start[2]+(angle-start[2])*blend;
             }
-            part.mesh.position.set(px,py,.14);part.mesh.rotation.z=rotation;
+            part.mesh.position.set(px,py,.035);part.mesh.rotation.z=rotation;
         }
         const sword=this.held.espada.mesh,active=inventory.selected==='espada'&&/^Espada[12]$/.test(this.avatar.current)&&this.avatar.lock;
         const phase=active?this.avatar.elapsed/this.avatar.lock.duration:0;
         this.updateTrail(dt,active&&phase>.16&&phase<.9,sword);
-        this.gunHolster.visible=inventory.tiene('pistola')&&inventory.selected!=='pistola';
-        this.swordBack.visible=inventory.tiene('espada')&&inventory.selected!=='espada';
+        this.gunHolster.visible=inventory.tiene('pistola')&&activeWeapon!=='pistola';
+        this.swordBack.visible=inventory.tiene('espada')&&activeWeapon!=='espada';
         this.pack.visible=inventory.tiene('jetpack');this.flame.visible=this.pack.visible&&boosting;
     }
     updateTrail(dt,active,sword){
@@ -65,7 +80,7 @@ class EquipoVisual {
         this.trailSamples=this.trailSamples.filter(sample=>sample.age<.2);
         if(active&&dt>0){
             const x=sword.position.x,y=sword.position.y,a=sword.rotation.z,c=Math.cos(a),s=Math.sin(a);
-            this.trailSamples.unshift({age:0,inner:[x+c*.05,y+s*.05],tip:[x+c*.58,y+s*.58]});
+            this.trailSamples.unshift({age:0,inner:[x-c*.34,y-s*.34],tip:[x+c*.58,y+s*.58]});
             this.trailSamples.length=Math.min(10,this.trailSamples.length);
         }
         const positions=this.trailGeometry.attributes.position,intensities=this.trailGeometry.attributes.intensity;

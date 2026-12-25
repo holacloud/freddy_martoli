@@ -15,3 +15,28 @@ test('sword swings leave a fading trail and pistol aim includes recoil',()=>{
  avatar.current='AlertaEspada';avatar.lock=null;equipment.update(bag,1,1.05,false,0,.21);assert.equal(equipment.trail.visible,false);
  bag.selected='pistola';equipment.update(bag,1,1.05,false,.4,.016);assert.ok(Math.abs(equipment.held.pistola.mesh.rotation.z-.56)<1e-8);
 });
+
+test('grips stay under the glove, sword points up at rest and the knife can override a selected gun',()=>{
+ const avatar={current:'AlertaEspada',elapsed:0,lock:null,handAnchor(){return [.3,1,-1.2];},recoil(){return 0;}};
+ const equipment=new EquipoVisual(new Node(),THREE,{navaja:{},pistola:{},espada:{},jetpack:{},llama:{}},avatar);
+ const bag={selected:'espada',tiene(id){return id==='espada'||id==='pistola';}};
+ for(const facing of [1,-1]){
+  equipment.update(bag,facing,facing*1.05,false,null,.016);
+  const {mesh,w,h,u,v}=equipment.held.espada,a=mesh.rotation.z;
+  assert.ok(Math.sin(a)>.8,'sword blade points upwards');
+  const dx=(u-.5)*w,dy=(.5-v)*h;
+  assert.ok(Math.abs(mesh.position.x+Math.cos(a)*dx-Math.sin(a)*dy-.3)<1e-8);
+  assert.ok(Math.abs(mesh.position.y+Math.sin(a)*dx+Math.cos(a)*dy-1)<1e-8);
+  assert.ok(mesh.renderOrder<1.1,'glove is drawn over the grip');
+ }
+ avatar.current='Espada1';avatar.lock={duration:.62};avatar.elapsed=.62*.2;
+ equipment.update(bag,1,1.05,false,null,.016);const raised=equipment.held.espada.mesh.rotation.z;
+ avatar.elapsed=.62*.62;equipment.update(bag,1,1.05,false,null,.016);
+ assert.ok(equipment.held.espada.mesh.rotation.z<raised-1,'swing follows an arc');
+ bag.selected='pistola';avatar.current='Navaja1';avatar.lock={duration:.45};
+ equipment.update(bag,1,1.05,false,null,.016);
+ assert.equal(equipment.held.navaja.mesh.visible,true);assert.equal(equipment.held.pistola.mesh.visible,false);
+ assert.equal(equipment.gunHolster.visible,true);assert.equal(bag.selected,'pistola');
+ avatar.current='AlertaPistola';avatar.lock=null;equipment.update(bag,1,1.05,false,null,.016);
+ assert.equal(equipment.held.pistola.mesh.visible,true);assert.equal(equipment.held.navaja.mesh.visible,false);
+});

@@ -48,8 +48,8 @@ async function startGame({coarse=false,enemyX=1000,enemyY=0,startWeapon=null,wit
         quitarLaser(laser){this.removed.push(laser);}
     } Efectos.load=()=>Promise.resolve({});
     const window={THREE,innerWidth:1000,innerHeight:700,devicePixelRatio:1,addEventListener(name,fn){listeners[name]=fn;}};
-    el('touchJump').dataset={key:'ArrowUp'};el('touchFire').dataset={key:'Attack'};for(let i=0;i<3;i++)el('slot'+i).dataset={slot:String(i)};
-    const context={window,THREE,Sonido,FreddySprite,Inventario,EquipoVisual,ObjetosNivel,AlienClase1,Nivel1Visual,Nivel1Datos:levelData,GorilaMecatronico,SalidaNave,Efectos,FREDDY_LAYERS_V2:{atlasCount:7},document:{getElementById:el,querySelectorAll(selector){return selector==='[data-key]'?[el('touchJump'),el('touchFire')]:selector==='[data-slot]'?[0,1,2].map(i=>el('slot'+i)):[];},documentElement:{}},
+    el('touchJump').dataset={key:'ArrowUp'};el('touchFire').dataset={key:'Attack'};el('touchDagger').dataset={key:'Dagger'};for(let i=0;i<3;i++)el('slot'+i).dataset={slot:String(i)};
+    const context={window,THREE,Sonido,FreddySprite,Inventario,EquipoVisual,ObjetosNivel,AlienClase1,Nivel1Visual,Nivel1Datos:levelData,GorilaMecatronico,SalidaNave,Efectos,FREDDY_LAYERS_V2:{atlasCount:7},document:{getElementById:el,querySelectorAll(selector){return selector==='[data-key]'?[el('touchJump'),el('touchFire'),el('touchDagger')]:selector==='[data-slot]'?[0,1,2].map(i=>el('slot'+i)):[];},documentElement:{}},
         localStorage:{getItem(){return null;},setItem(){}},matchMedia(){return {matches:coarse};},performance:{now(){return 0;}},
         requestAnimationFrame(fn){scheduled=fn;},console};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../pkg/web/static/js/game.js'),'utf8'),context);
@@ -144,6 +144,24 @@ test('touch jump and fire remain separate actions',async()=>{
     game.pointer('touchJump','pointerup',{pointerType:'touch'});
     game.pointer('touchFire','pointerdown',{pointerType:'touch',pointerId:2});game.step(8);
     assert.equal(game.effects.lasers.length,1);
+});
+
+test('secondary knife works with a gun or sword selected without spending energy or switching slots',async()=>{
+    for(const weapon of ['pistola','espada']){
+        const game=await startGame({startWeapon:weapon,enemyX:2.83});game.step(1);
+        game.key('KeyJ');game.key('KeyJ',false);game.step(12);
+        assert.equal(game.avatar.plays.at(-1),'Navaja1');assert.equal(game.inventory.selected,weapon);
+        assert.equal(game.effects.lasers.length,0);assert.equal(game.el('energy').style.width,'100%');
+        game.step(20);game.pointer('canvas','pointerdown',{button:1});game.step(12);
+        assert.equal(game.effects.explosions.length,1,'knife damages enemies');
+        assert.equal(game.inventory.selected,weapon);
+        game.step(30);game.key('KeyK');game.key('KeyK',false);game.step(15);
+        assert.equal(game.avatar.plays.at(-1),weapon==='pistola'?'Pistola1':'Espada1');
+    }
+    const mobile=await startGame({coarse:true,startWeapon:'pistola',enemyX:2.83});mobile.step(1);
+    mobile.pointer('touchDagger','pointerdown',{pointerType:'touch'});mobile.step(12);
+    assert.equal(mobile.avatar.plays.at(-1),'Navaja1');assert.equal(mobile.inventory.selected,'pistola');
+    mobile.pointer('touchDagger','pointerup',{pointerType:'touch'});
 });
 
 

@@ -80,8 +80,9 @@ function action(code,down,repeat=false){
         // A short tap (including the mouse wheel) produces a brief impulse.
         if(inventory.tiene('jetpack')&&jetFuel>0)jetPulse=.12;
     }
-    if(!['Attack','KeyJ','KeyZ','KeyK','KeyX'].includes(code)||equipTime>0||pendingAttack)return;
-    const selected=inventory.selected;
+    if(!['Attack','Dagger','KeyJ','KeyZ','KeyK','KeyX'].includes(code)||equipTime>0||pendingAttack)return;
+    // The knife is always available as a secondary attack without changing slots.
+    const selected=(code==='Dagger'||code==='KeyJ')?'navaja':inventory.selected;
     if(selected==='pistola'&&shotCooldown<=0&&energy>=18){
         energy-=18;shotCooldown=.35;avatar.playAttack('pistola');pendingAttack={kind:'pistola',delay:.12,dx:facing,dy:0,dir:facing};
     }else if((selected==='navaja'||selected==='espada')&&punchTime<=0){
