@@ -1,15 +1,17 @@
 """Render independent legs and upper-body animation layers from Freddy's existing rig.
 
-Run: blender -b freddy-2d-animado.blend --python animar_capas_v2.py
-Use -- --preview for a small contact sheet instead of the full atlas source.
+Run with -- --all-deform to rebuild every clip using the full-body rig.
+Use -- --preview-all-deform to inspect a small selection in /tmp first.
 """
 import bpy, math, os, json, sys
 from math import sin, cos, pi, radians
 from mathutils import Vector
 HERE=os.path.dirname(os.path.abspath(__file__))
 preview_walk='--preview-walk' in sys.argv
-deform_walk='--walk-deform' in sys.argv or preview_walk
-OUT=os.path.join('/tmp','freddy-walk-deform-preview') if preview_walk else os.path.join(HERE,'fotogramas_capas_v2')
+preview_all='--preview-all-deform' in sys.argv
+all_deform='--all-deform' in sys.argv or preview_all
+deform_walk='--walk-deform' in sys.argv or preview_walk or all_deform
+OUT=os.path.join('/tmp','freddy-all-deform-preview' if preview_all else 'freddy-walk-deform-preview') if (preview_walk or preview_all) else os.path.join(HERE,'fotogramas_capas_v2')
 os.makedirs(OUT,exist_ok=True)
 scene=bpy.context.scene
 scene.cycles.samples=2
@@ -103,22 +105,25 @@ def alert(weapon,p,moving):
  elif weapon=='Espada':near,elbow,far,far_elbow=34,-15,8,-12
  else:near,elbow,far,far_elbow=18,-12,8,-12
  sway=(9.0 if moving else 1.4)*sin(t-.25)
- rot('Brazo cerca',near+sway);rot('Codo cerca',elbow+2*sin(t-.7))
- rot('Brazo lejos',far-(7 if moving else 1.2)*sin(t-.4));rot('Codo lejos',far_elbow+3*sin(t-.7))
+ rot('Brazo cerca',near+sway);rot('Codo cerca',elbow+(4 if moving else 2)*sin(t-.9))
+ rot('Brazo lejos',far-(7 if moving else 1.2)*sin(t-.4));rot('Codo lejos',far_elbow+(4 if moving else 2)*sin(t-1.0))
 def attack(weapon,variant,p):
  alert(weapon,0,False)
  if weapon=='Pistola':
   aim=smooth(p/.2)*(1-smooth((p-.75)/.25));kick=pulse(p,.25,.40,.77);settle=sin(pi*p)
-  rot('Brazo cerca',24+62*aim+(12 if variant==1 else 17)*kick)
-  rot('Codo cerca',-18+4*aim-(10 if variant==1 else 15)*kick)
-  rot('Brazo lejos',8+14*aim-7*kick);rot('Torso',(-5 if variant==1 else -8)*kick)
+  # Raise the elbow as the forearm folds: the muzzle keeps its direction,
+  # while the arm reads as a flexible limb instead of a straight lever.
+  rot('Brazo cerca',24+78*aim+(12 if variant==1 else 17)*kick)
+  rot('Codo cerca',-18-12*aim-(10 if variant==1 else 15)*kick)
+  rot('Brazo lejos',8+14*aim-7*kick);rot('Codo lejos',-12-8*aim+4*kick);rot('Torso',(-5 if variant==1 else -8)*kick)
   rot('Cabeza',3*kick);pelvis.location.x=-.03*kick;pelvis.location.y+=.003*settle
  elif weapon=='Navaja':
   wind=pulse(p,.00,.16,.34);strike=pulse(p,.17,.40,.83)
   if variant==1:
-   rot('Brazo cerca',18-15*wind+100*strike);rot('Codo cerca',-12-45*wind+12*strike);rot('Torso',7*wind-5*strike)
+   rot('Brazo cerca',18-15*wind+100*strike);rot('Codo cerca',-12-45*wind-5*strike);rot('Torso',7*wind-5*strike)
   else:
    rot('Brazo cerca',18+70*wind+45*strike);rot('Codo cerca',-12-25*wind+15*strike);rot('Torso',-5*wind+7*strike)
+  rot('Brazo lejos',8-12*wind+9*strike);rot('Codo lejos',-12-12*wind+8*strike)
   rot('Cabeza',-3*wind+2*strike)
  else:
   wind=pulse(p,.00,.18,.38);strike=pulse(p,.18,.42,.90)
@@ -126,13 +131,14 @@ def attack(weapon,variant,p):
    rot('Brazo cerca',34+115*wind+15*strike);rot('Codo cerca',-15-20*wind+10*strike);rot('Torso',-7*wind+10*strike)
   else:
    rot('Brazo cerca',34+20*wind+120*strike);rot('Codo cerca',-15-25*wind+10*strike);rot('Torso',7*wind-10*strike)
+  rot('Brazo lejos',8-15*wind+12*strike);rot('Codo lejos',-12-10*wind+8*strike)
   rot('Cabeza',3*wind-4*strike)
  ground_feet()
 def base_pose(name,i):
  for n,(location,rotation) in original[name][i].items():
   objs[n].location=location;objs[n].rotation_euler=rotation
 def change_pose(i,n):
- zero();draw=sin(pi*i/(n-1));rot('Brazo cerca',-20*draw);rot('Codo cerca',-50*draw);rot('Torso',3*draw);rot('Cabeza',-3*draw);ground_feet()
+ zero();draw=sin(pi*i/(n-1));rot('Brazo cerca',-20*draw);rot('Codo cerca',-50*draw);rot('Brazo lejos',10*draw);rot('Codo lejos',-12*draw);rot('Torso',3*draw);rot('Cabeza',-3*draw);ground_feet()
 def hand():
  bpy.context.view_layer.update();elbow=objs['Codo cerca'];p=elbow.matrix_world @ Vector((0,-.30,0))
  d=(elbow.matrix_world.to_3x3() @ Vector((0,-1,0))).normalized()
@@ -148,20 +154,29 @@ for weapon in ['Navaja','Pistola','Espada']:
  for variant in (1,2):
   duration={'Navaja':.45,'Pistola':.35,'Espada':.62}[weapon]
   clips.append((weapon+str(variant),16,duration,False,'upper',lambda i,n,weapon=weapon,variant=variant:attack(weapon,variant,i/(n-1))))
+if deform_walk:
+ for name,duration,loop in [('Saltar',.667,False),('Caer',.833,True),('Agacharse',.667,False)]:
+  clips.append((name,12,duration,loop,'upper',lambda i,n,name=name:base_pose(name,i)))
 clips.append(('Cambiar',12,.4,False,'upper',change_pose))
 for name,duration in [('Dano',.667),('Derrota',1)]:
  clips.append((name,12,duration,False,'upper',lambda i,n,name=name:base_pose(name,i)))
-preview='--preview' in sys.argv or preview_walk
-partial='--weapons' in sys.argv or deform_walk
+preview='--preview' in sys.argv or preview_walk or preview_all
+partial='--weapons' in sys.argv or (deform_walk and not all_deform)
 selected={'PiernasCaminar':[0,6,12,18], 'AlertaNavaja':[0], 'AlertaPistola':[0], 'AlertaEspada':[0], 'CaminarPistola':[0,6,12,18], 'Pistola1':[0,6,10], 'Navaja2':[0,6,10], 'Espada1':[0,6,10], 'Espada2':[0,6,10]}
 if preview_walk:selected={name:list(range(0,24,3)) for name in ('PiernasCaminar','CaminarNavaja','CaminarPistola','CaminarEspada')}
+if preview_all:selected={
+ 'PiernasReposo':[0], 'PiernasSaltar':[0,6,11], 'PiernasAgacharse':[0,6,11], 'PiernasDerrota':[0,6,11],
+ 'AlertaNavaja':[0,6], 'AlertaPistola':[0,6], 'AlertaEspada':[0,6],
+ 'Pistola1':[0,4,8,12,15], 'Navaja1':[0,4,8,12,15], 'Espada1':[0,4,8,12,15],
+ 'Saltar':[0,6,11], 'Caer':[0,6,11], 'Agacharse':[0,6,11],
+ 'Cambiar':[0,4,8,11], 'Dano':[0,6,11], 'Derrota':[0,6,11]}
 if partial:
  with open(os.path.join(HERE,'capas_v2.json')) as f:previous=json.load(f)
  manifest=previous['clips'];anchors=previous['anchors'];hips=previous['hips']
 else:manifest=[];anchors={};hips={}
 for name,count,duration,loop,layer,make in clips:
  if preview and name not in selected:continue
- if deform_walk and name not in ('PiernasCaminar','CaminarNavaja','CaminarPistola','CaminarEspada'):continue
+ if deform_walk and not all_deform and name not in ('PiernasCaminar','CaminarNavaja','CaminarPistola','CaminarEspada'):continue
  if partial and not deform_walk and not any(weapon in name for weapon in ('Navaja','Pistola','Espada')):continue
  visibility(layer);anchors[name]=[];hips[name]=[]
  for i in (selected[name] if preview else range(count)):

@@ -14,7 +14,7 @@ async function loaded(random){const three=makeThree(),parent=new Node(),sprite=n
 
 test('loads shared atlases and independently renders legs and an alert weapon posture',async()=>{
  const {sprite,three,parent}=await loaded();assert.equal(parent.children[0],sprite.root);assert.equal(sprite.root.children.length,2);
- assert.equal(three.textures.length,7);assert.equal(sprite.current,'AlertaNavaja');assert.equal(sprite.lowerCurrent,'PiernasReposo');
+ assert.equal(three.textures.length,global.FREDDY_LAYERS_V2.atlasCount);assert.equal(sprite.current,'AlertaNavaja');assert.equal(sprite.lowerCurrent,'PiernasReposo');
  sprite.update(.1,motion({weapon:'pistola'}));assert.equal(sprite.current,'AlertaPistola');
  sprite.update(.1,motion({weapon:'espada'}));assert.equal(sprite.current,'AlertaEspada');
  const hand=sprite.handAnchor();assert.equal(hand.length,3);assert.ok(hand.every(Number.isFinite));
@@ -54,8 +54,28 @@ test('the walking layers and weapon hand remain aligned for every frame and weap
  }
 });
 
+test('every upper-body action has complete hip and hand anchors for its frames',()=>{
+ const data=global.FREDDY_LAYERS_V2;
+ const actions=['AlertaNavaja','AlertaPistola','AlertaEspada','Navaja1','Navaja2','Pistola1','Pistola2','Espada1','Espada2','Saltar','Caer','Agacharse','Cambiar','Dano','Derrota'];
+ for(const name of actions){
+  const clip=data.clips[name];assert.ok(clip&&clip.layer==='upper',name);
+  assert.equal(data.anchors[name].length,clip.frames,`${name}: hand anchors`);
+  assert.equal(data.hips[name].length,clip.frames,`${name}: hip anchors`);
+  for(let i=0;i<clip.frames;i++){
+   assert.ok(data.anchors[name][i].length===3&&data.anchors[name][i].every(Number.isFinite),`${name} ${i}: hand`);
+   assert.ok(data.hips[name][i].length===2&&data.hips[name][i].every(Number.isFinite),`${name} ${i}: hip`);
+  }
+ }
+});
+
 test('jump, landing and damage preserve the correct lower-body state',async()=>{
  const {sprite}=await loaded(()=>0);
+ sprite.update(.1,motion({grounded:false,vy:5,weapon:'pistola'}));
+ assert.equal(sprite.current,'Saltar');assert.equal(sprite.lowerCurrent,'PiernasSaltar');
+ sprite.update(.1,motion({grounded:false,vy:-2,weapon:'pistola'}));
+ assert.equal(sprite.current,'Caer');assert.equal(sprite.lowerCurrent,'PiernasCaer');
+ sprite.update(.1,motion({grounded:true,crouch:true,weapon:'pistola'}));
+ assert.equal(sprite.current,'Agacharse');assert.equal(sprite.lowerCurrent,'PiernasAgacharse');
  sprite.playAttack('pistola');sprite.update(.1,motion({grounded:false,vy:5,moving:true,weapon:'pistola'}));
  assert.equal(sprite.current,'Pistola1');assert.equal(sprite.lowerCurrent,'PiernasSaltar');
  sprite.playOnce('Aterrizar');sprite.update(.1,motion({moving:true,weapon:'pistola'}));

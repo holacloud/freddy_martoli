@@ -80,7 +80,9 @@ class FreddySprite {
         if(this.lock){this.elapsed+=dt;this.lock.remaining-=dt;if(this.lock.remaining<=0||(this.lock.name==='Aterrizar'&&moving))this.lock=null;}
         const lower=this.lock?.name==='Derrota'?'PiernasDerrota':!motion.grounded?(motion.vy>0?'PiernasSaltar':'PiernasCaer'):motion.crouch?'PiernasAgacharse':moving?'PiernasCaminar':this.lock?.name==='Aterrizar'?'PiernasAterrizar':'PiernasReposo';
         if(lower!==this.lowerCurrent){this.lowerCurrent=lower;this.lowerElapsed=0;}else this.lowerElapsed+=dt;
-        const current=this.lock&&this.lock.name!=='Aterrizar'?this.lock.name:(moving?'Caminar':'Alerta')+weaponName[this.weapon];
+        const current=this.lock&&this.lock.name!=='Aterrizar'?this.lock.name:
+            !motion.grounded?(motion.vy>0?'Saltar':'Caer'):
+            motion.crouch?'Agacharse':(moving?'Caminar':'Alerta')+weaponName[this.weapon];
         if(current!==this.current){this.current=current;this.elapsed=0;}else if(!this.lock)this.elapsed+=dt;
         this.drawFrame();
     }

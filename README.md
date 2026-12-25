@@ -58,14 +58,14 @@ Con ratón, usa el botón izquierdo para disparar o atacar en la dirección en l
 
 ## Animaciones de Freddy
 
-El rig de la caminata está en `design/freddy_2d/freddy-2d-deformable.blend`. Tiene cuatro mallas deformables, huesos para codos y rodillas y una trayectoria de apoyo para los pies. Mantiene separados el torso y las piernas, y los anclajes de las armas. Las demás acciones conservan sus fotogramas originales. Para regenerar la caminata y los atlas desde el rig de origen:
+El rig de Freddy está en `design/freddy_2d/freddy-2d-deformable.blend`. Tiene mallas deformables en brazos, piernas y torso, huesos para codos y rodillas, una columna que acompaña a la cabeza y los hombros y una trayectoria de apoyo para los pies. La cabeza, las manos y las botas conservan su ilustración y sus detalles. Las poses de reposo, movimiento, salto, caída, agacharse, ataque, cambio de equipo, daño y derrota se renderizan con este rig. Para regenerar todas las animaciones y los atlas desde el rig de origen:
 
 ```sh
-blender -b design/freddy_2d/freddy-2d-animado.blend --python design/freddy_2d/animar_capas_v2.py -- --walk-deform
+blender -b design/freddy_2d/freddy-2d-animado.blend --python design/freddy_2d/animar_capas_v2.py -- --all-deform
 python3 design/freddy_2d/empaquetar_capas_v2.py
 ```
 
-El empaquetado conserva los anclajes de manos y caderas para que las armas y las dos capas del personaje sigan alineadas. Las animaciones de ataque no interrumpen el ciclo de caminar. El apoyo de los pies se calcula en el espacio del personaje; el movimiento del juego sigue siendo independiente de los fotogramas, por lo que no garantiza una fijación exacta al terreno a todas las velocidades.
+El empaquetado conserva los anclajes de manos y caderas para que las armas y las dos capas del personaje sigan alineadas. Las animaciones de ataque no interrumpen el ciclo de caminar. El apoyo de los pies se calcula en el espacio del personaje; el movimiento del juego sigue siendo independiente de los fotogramas, por lo que no garantiza una fijación exacta al terreno a todas las velocidades. El archivo `design/freddy_2d/verificar_rig.py` comprueba en Blender los huesos, los controladores y el apoyo de los pies.
 
 ## Estructura
 
