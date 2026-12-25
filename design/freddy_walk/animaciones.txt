@@ -1,0 +1,15 @@
+Freddy Martoli — clips de animación
+
+En Blender usa los marcadores de la línea de tiempo para localizar cada clip.
+Caminar: fotogramas 1–25 (bucle de 1 segundo).
+Reposo: fotogramas 35–59 (bucle).
+Saltar: fotogramas 71–87 (una vez).
+Caer: fotogramas 99–119 (bucle).
+Aterrizar: fotogramas 131–143 (una vez).
+Agacharse: fotogramas 155–171 (una vez).
+Punetazo: fotogramas 183–199 (una vez).
+Disparar: fotogramas 211–225 (una vez).
+Dano: fotogramas 237–253 (una vez).
+Derrota: fotogramas 265–289 (una vez).
+
+Saltar y Caer son poses en el sitio: la física del juego debe controlar la altura y el desplazamiento. Disparar anima el brazo; todavía no incluye una pistola modelada.

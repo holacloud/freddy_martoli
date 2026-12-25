@@ -1,0 +1,5 @@
+# Gorila mecatrónico
+
+Arte original generado con la herramienta integrada de generación de imágenes, con fondo transparente. El original se conserva en `gorila-original.png` y la versión redimensionada para el juego en `pkg/web/static/sprites/gorila-mecatronico.png`.
+
+Prompt: “Use case: stylized-concept. Asset type: single transparent sprite for a 2D side-scrolling videogame. Create one intimidating mechatronic gorilla enemy, full body from head to feet, three-quarter side view facing left, neutral slightly crouched stance, broad muscular silhouette with heavy long arms and visible articulated legs, clearly robotic armor plates, exposed joints, dark gunmetal and weathered rusty purple-orange metal, glowing cyan eyes. Detailed comic-book 3D rendered look with subtle pixelated edges, designed to match retro sci-fi platformer painted rocky alien landscapes. Center the complete creature with generous empty space around it, clean isolated transparent background, no ground, no rocks, no text, no frame, no drop shadow on background.”

@@ -1,0 +1,153 @@
+"""Render independent legs and upper-body animation layers from Freddy's existing rig.
+
+Run: blender -b freddy-2d-animado.blend --python animar_capas_v2.py
+Use -- --preview for a small contact sheet instead of the full atlas source.
+"""
+import bpy, math, os, json, sys
+from math import sin, cos, pi, radians
+from mathutils import Vector
+HERE=os.path.dirname(os.path.abspath(__file__))
+OUT=os.path.join(HERE,'fotogramas_capas_v2')
+os.makedirs(OUT,exist_ok=True)
+scene=bpy.context.scene
+scene.cycles.samples=2
+names=['Freddy 2D','Cadera','Torso','Cabeza','Muslo cerca','Muslo lejos','Rodilla cerca','Rodilla lejos','Pie cerca','Pie lejos','Brazo cerca','Brazo lejos','Codo cerca','Codo lejos']
+objs={name:bpy.data.objects[name] for name in names}
+root,pelvis,torso,head=(objs[n] for n in names[:4])
+base=['Reposo','Caminar','Saltar','Caer','Aterrizar','Agacharse','Punetazo','Disparar','Dano','Derrota']
+original={}
+for j,name in enumerate(base):
+ original[name]=[]
+ for i in range(12):
+  scene.frame_set(j*12+i+1)
+  original[name].append({n:(tuple(o.location),tuple(o.rotation_euler)) for n,o in objs.items()})
+for o in objs.values():
+ if o.animation_data:o.animation_data_clear()
+meshes=[o for o in bpy.data.objects if o.type=='MESH']
+def is_lower(o):
+ p=o.parent
+ while p:
+  if p.name.startswith(('Muslo ','Rodilla ','Pie ')):return True
+  p=p.parent
+ return False
+lower=[o for o in meshes if is_lower(o)];upper=[o for o in meshes if not is_lower(o)]
+def visibility(layer):
+ for o in lower:o.hide_render=layer!='lower'
+ for o in upper:o.hide_render=layer!='upper'
+def smooth(x):
+ x=max(0,min(1,x));return x*x*(3-2*x)
+def pulse(x,a,b,c):
+ return smooth((x-a)/(b-a))*(1-smooth((x-b)/(c-b))) if a<x<c else 0
+def zero():
+ root.location=(0,0,0);pelvis.location=(0,1,0);torso.location=(0,0,0)
+ for o in objs.values():o.rotation_euler=(0,0,0)
+def rot(name,angle):objs[name].rotation_euler.z=radians(angle)
+def ground_feet():
+ bpy.context.view_layer.update()
+ points=[((x-160)*.00135,(1318-y)*.00135,0) for x,y in [(95,1510),(247,1510)]]
+ floor=min((objs['Pie '+side].matrix_world @ Vector(p)).y for side in ('cerca','lejos') for p in points)
+ root.location.y-=floor
+def walk(p):
+ zero();t=p*2*pi
+ for side,phase in [('cerca',t),('lejos',t+pi)]:
+  stride=sin(phase);lifting=max(0,-stride)
+  hip=25*stride;knee=-33*(lifting**1.45)
+  rot('Muslo '+side,hip);rot('Rodilla '+side,knee)
+  rot('Pie '+side,-.78*(hip+knee)+6*sin(phase-.65))
+ pelvis.location.y+=.012*(1-cos(2*t))
+ rot('Torso',2*sin(t-.25));rot('Cabeza',-1.6*sin(t-.65))
+ ground_feet()
+def alert(weapon,p,moving):
+ if moving:walk(p)
+ else:
+  zero();t=p*2*pi;pelvis.location.y+=.006*sin(t);rot('Torso',1.1*sin(t));rot('Cabeza',-1.6*sin(t-.3));ground_feet()
+ t=p*2*pi
+ # Hands remain raised and ready; the far arm balances the step.
+ if weapon=='Pistola':near,elbow,far,far_elbow=86,-14,22,-30
+ elif weapon=='Espada':near,elbow,far,far_elbow=118,-12,18,-23
+ else:near,elbow,far,far_elbow=105,-12,22,-25
+ sway=(3.0 if moving else 1.4)*sin(t-.25)
+ rot('Brazo cerca',near+sway);rot('Codo cerca',elbow+2*sin(t-.7))
+ rot('Brazo lejos',far-(7 if moving else 1.2)*sin(t-.4));rot('Codo lejos',far_elbow+3*sin(t-.7))
+def attack(weapon,variant,p):
+ alert(weapon,0,False)
+ if weapon=='Pistola':
+  kick=pulse(p,.25,.40,.77);settle=sin(pi*p)
+  rot('Brazo cerca',86+(12 if variant==1 else 17)*kick)
+  rot('Codo cerca',-14-(10 if variant==1 else 15)*kick)
+  rot('Brazo lejos',22-7*kick);rot('Torso',(-5 if variant==1 else -8)*kick)
+  rot('Cabeza',3*kick);pelvis.location.x=-.03*kick;pelvis.location.y+=.003*settle
+ elif weapon=='Navaja':
+  wind=pulse(p,.00,.16,.34);strike=pulse(p,.17,.40,.83)
+  if variant==1:
+   rot('Brazo cerca',105-40*wind+15*strike);rot('Codo cerca',-12-45*wind+12*strike);rot('Torso',7*wind-5*strike)
+  else:
+   rot('Brazo cerca',105+25*wind-55*strike);rot('Codo cerca',-12-25*wind+15*strike);rot('Torso',-5*wind+7*strike)
+  rot('Cabeza',-3*wind+2*strike)
+ else:
+  wind=pulse(p,.00,.18,.38);strike=pulse(p,.18,.42,.90)
+  if variant==1:
+   rot('Brazo cerca',118+32*wind-110*strike);rot('Codo cerca',-12-20*wind+10*strike);rot('Torso',-7*wind+10*strike)
+  else:
+   rot('Brazo cerca',118-65*wind+55*strike);rot('Codo cerca',-12-25*wind+10*strike);rot('Torso',7*wind-10*strike)
+  rot('Cabeza',3*wind-4*strike)
+ ground_feet()
+def base_pose(name,i):
+ for n,(location,rotation) in original[name][i].items():
+  objs[n].location=location;objs[n].rotation_euler=rotation
+def change_pose(i,n):
+ zero();draw=sin(pi*i/(n-1));rot('Brazo cerca',-20*draw);rot('Codo cerca',-50*draw);rot('Torso',3*draw);rot('Cabeza',-3*draw);ground_feet()
+def hand():
+ bpy.context.view_layer.update();elbow=objs['Codo cerca'];p=elbow.matrix_world @ Vector((0,-.30,0))
+ d=(elbow.matrix_world.to_3x3() @ Vector((0,-1,0))).normalized()
+ return [round(p.x,4),round(p.y,4),round(math.atan2(d.y,d.x),4)]
+# (name, count, duration, looping, render layer, generator)
+clips=[('PiernasReposo',1,1,True,'lower',lambda i,n: (zero(),ground_feet())),
+       ('PiernasCaminar',24,1,True,'lower',lambda i,n:walk(i/n))]
+for name,duration,loop in [('Saltar',.667,False),('Caer',.833,True),('Aterrizar',.5,False),('Agacharse',.667,False),('Derrota',1,False)]:
+ clips.append(('Piernas'+name,12,duration,loop,'lower',lambda i,n,name=name:base_pose(name,i)))
+for weapon in ['Navaja','Pistola','Espada']:
+ clips.append(('Alerta'+weapon,12,1.3,True,'upper',lambda i,n,weapon=weapon:alert(weapon,i/n,False)))
+ clips.append(('Caminar'+weapon,24,1,True,'upper',lambda i,n,weapon=weapon:alert(weapon,i/n,True)))
+ for variant in (1,2):
+  duration={'Navaja':.45,'Pistola':.35,'Espada':.62}[weapon]
+  clips.append((weapon+str(variant),16,duration,False,'upper',lambda i,n,weapon=weapon,variant=variant:attack(weapon,variant,i/(n-1))))
+clips.append(('Cambiar',12,.4,False,'upper',change_pose))
+for name,duration in [('Dano',.667),('Derrota',1)]:
+ clips.append((name,12,duration,False,'upper',lambda i,n,name=name:base_pose(name,i)))
+preview='--preview' in sys.argv
+partial='--weapons' in sys.argv
+selected={'PiernasCaminar':[0,6,12,18], 'AlertaNavaja':[0], 'AlertaPistola':[0], 'AlertaEspada':[0], 'CaminarPistola':[0,6,12,18], 'Pistola1':[0,6,10], 'Navaja2':[0,6,10], 'Espada1':[0,6,10], 'Espada2':[0,6,10]}
+if partial:
+ with open(os.path.join(HERE,'capas_v2.json')) as f:previous=json.load(f)
+ manifest=previous['clips'];anchors=previous['anchors'];hips=previous['hips']
+else:manifest=[];anchors={};hips={}
+for name,count,duration,loop,layer,make in clips:
+ if preview and name not in selected:continue
+ if partial and not ('Navaja' in name or 'Espada' in name):continue
+ visibility(layer);anchors[name]=[];hips[name]=[]
+ for i in (selected[name] if preview else range(count)):
+  make(i,count)
+  bpy.context.view_layer.update();hip=pelvis.matrix_world.translation;hips[name].append([round(hip.x,4),round(hip.y,4)])
+  if layer=='upper':anchors[name].append(hand())
+  scene.render.filepath=os.path.join(OUT,f'{name}-{i:02}.png')
+  bpy.ops.render.render(write_still=True)
+ print('CLIP_TERMINADO',name,flush=True)
+ if not partial:manifest.append({'name':name,'frames':count,'duration':duration,'loop':loop,'layer':layer})
+if not preview:
+ with open(os.path.join(HERE,'capas_v2.json'),'w') as f:json.dump({'clips':manifest,'anchors':anchors,'hips':hips},f,separators=(',',':'))
+ # Store the sampled poses as editable keyframes in a separate Blender file.
+ for marker in list(scene.timeline_markers):scene.timeline_markers.remove(marker)
+ frame=1
+ for name,count,duration,loop,layer,make in clips:
+  scene.timeline_markers.new(name,frame=frame)
+  for i in range(count):
+   scene.frame_set(frame);make(i,count)
+   for ob in objs.values():
+    ob.keyframe_insert('rotation_euler',frame=frame)
+    if ob in (root,pelvis,torso):ob.keyframe_insert('location',frame=frame)
+   frame+=1
+ for ob in meshes:ob.hide_render=False
+ scene.frame_start=1;scene.frame_end=frame-1;scene.frame_set(1)
+ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE,'freddy-2d-capas-v2.blend'))
+print('ANIMACIONES_CAPAS_OK',flush=True)
